@@ -603,3 +603,58 @@ TEST(PcOptions, FittedTabsLandInsideTheWindowAtTheLargestUiScale) {
         }
     }
 }
+
+TEST(PcOptions, FnfPagesHaveUniqueRowsAndRoundTripTheirEdits) {
+    EXPECT_EQ(static_cast<int>(options::FnfPages().size()), options::kFnfPages);
+    std::set<std::string> keys;
+    for (const auto &page : options::FnfPages()) {
+        for (const auto &row : page.rows) {
+            EXPECT_TRUE(keys.insert(row.key).second) << row.key;
+            EXPECT_FALSE(row.value(Config{}).empty()) << row.key;
+            EXPECT_EQ(row.action.empty(), row.lane < 0) << row.key;
+            if (!row.step) {
+                continue;
+            }
+            Config config;
+            EXPECT_TRUE(options::StepRow(row, config, 1)) << row.key;
+            EXPECT_EQ(ConfigParse(ConfigSerialize(config)), config) << row.key;
+        }
+    }
+}
+
+TEST(PcOptions, LaneBindingsSwapAndLeaveTheGamesOwnBindingsAlone) {
+    Config config;
+    EXPECT_TRUE(options::SetLaneBinding(config, 0, false, "A"));
+    EXPECT_EQ(config.fnf_keys[0], std::vector<std::string>{"A"});
+    // Another lane's key trades places with this lane's.
+    EXPECT_TRUE(options::SetLaneBinding(config, 1, false, "A"));
+    EXPECT_EQ(config.fnf_keys[1], std::vector<std::string>{"A"});
+    EXPECT_EQ(config.fnf_keys[0], (std::vector<std::string>{"F", "Down"}));
+    EXPECT_FALSE(options::SetLaneBinding(config, 2, false, "Escape"));
+    EXPECT_FALSE(options::SetLaneBinding(config, 2, true, "no such button"));
+    EXPECT_TRUE(options::SetLaneBinding(config, 2, true, "leftshoulder"));
+    EXPECT_EQ(config.fnf_buttons[2], std::vector<std::string>{"leftshoulder"});
+    EXPECT_TRUE(config.key_bindings.empty());
+    EXPECT_TRUE(config.pad_bindings.empty());
+    EXPECT_EQ(ConfigParse(ConfigSerialize(config)), config);
+    for (int lane = 0; lane < kFnfLanes; ++lane) {
+        options::ResetLaneBinding(config, lane, false);
+        options::ResetLaneBinding(config, lane, true);
+    }
+    EXPECT_EQ(config, Config{});
+}
+
+TEST(PcOptions, FnfEntryOnlyShowsWithItsDatapackAndHasItsOwnTabs) {
+    options::State state;
+    EXPECT_EQ(options::HitTest(state, 150, 60).kind, options::HitKind::None);
+    state.fnf_entry = true;
+    EXPECT_EQ(options::HitTest(state, 150, 60).kind, options::HitKind::FnfEntry);
+    EXPECT_EQ(options::HitTest(state, 300, 60).kind, options::HitKind::Entry);
+    state.open = true;
+    state.fnf = true;
+    EXPECT_EQ(options::HitTest(state, 430, 100).index, options::kFnfPages - 1);
+    EXPECT_FALSE(options::BindingPage(state));
+    EXPECT_TRUE(options::SelectPage(state, -1));
+    EXPECT_EQ(state.page, options::kFnfPages - 1);
+    EXPECT_TRUE(options::BindingPage(state));
+}

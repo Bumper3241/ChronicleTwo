@@ -27,6 +27,8 @@ inline constexpr const char *kPageTitle = "SWITCH SETTINGS";
 inline constexpr const char *kPageTitle = kAppPage ? "APP SETTINGS" : "PC SETTINGS";
 #endif
 
+inline constexpr const char *kFnfTitle = "FNF SETTINGS";
+
 struct Row {
     std::string                                key;
     std::string                                label;
@@ -35,6 +37,7 @@ struct Row {
     std::function<void(Config &, int)>         step;
     std::string                                action;
     bool                                       pad = false; /**< Selects the action's controller binding. */
+    int                                        lane = -1;   /**< FNF lane the row binds instead of a game action. */
 };
 
 struct Page {
@@ -43,6 +46,18 @@ struct Page {
 };
 
 std::span<const Page> Pages();
+/**
+ * Returns the FNF SETTINGS pages, which are apart from the PC page's.
+ */
+std::span<const Page> FnfPages();
+/**
+ * Binds a key, mouse button or, with pad, a controller button to an FNF lane; a lane that had it takes the old ones.
+ */
+bool SetLaneBinding(Config &config, int lane, bool pad, std::string_view source);
+/**
+ * Restores an FNF lane's default keys or controller buttons, and any other lane's that one of them was given to.
+ */
+void                  ResetLaneBinding(Config &config, int lane, bool pad);
 bool                  StepRow(const Row &row, Config &config, int direction);
 bool                  SetBinding(Config &config, std::string_view action, std::string_view key);
 void                  ResetBinding(Config &config, std::string_view action);

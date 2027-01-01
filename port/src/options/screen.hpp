@@ -2,8 +2,10 @@
 
 #include <array>
 #include <cstdint>
+#include <span>
 
 #include "gfx/gfx.hpp"
+#include "options/rows.hpp"
 
 namespace options {
 
@@ -18,14 +20,12 @@ constexpr int kPages = 6;
 constexpr int kBindingsPage = kPages - 2;
 constexpr int kPadBindingsPage = kPages - 1;
 constexpr int kTabStep = (kRight - kLeft) / kPages;
-
-/**
- * Reports whether a page edits keyboard or controller bindings.
- */
-constexpr bool BindingPage(int page) { return page == kBindingsPage || page == kPadBindingsPage; }
+constexpr int kFnfPages = 3;
 
 struct State {
     bool                    open = false;
+    bool                    fnf = false;       /**< The open pages are FNF SETTINGS, not PC SETTINGS. */
+    bool                    fnf_entry = false; /**< The Options screen offers FNF SETTINGS. */
     int                     page = 0;
     std::array<int, kPages> row{};
     std::array<int, kPages> first{};
@@ -36,6 +36,7 @@ struct State {
 enum class HitKind {
     None,
     Entry,
+    FnfEntry,
     Tab,
     Row,
     Previous,
@@ -57,6 +58,8 @@ struct Point {
 
 // The PC SETTINGS entry and page, in UI units with a 4-unit margin.
 constexpr gfx::LogicalRect kEntryBounds{.x = 280, .y = 47, .w = 168, .h = 33};
+// Both entries, side by side.
+constexpr gfx::LogicalRect kEntriesBounds{.x = 112, .y = 47, .w = 336, .h = 33};
 constexpr gfx::LogicalRect kPageBounds{.x = 44, .y = 51, .w = 428, .h = 401};
 
 // Places the page's coordinates in UI space: scaled by scale about the logical frame's centre, which
@@ -82,6 +85,18 @@ Point PointerPosition();
 bool  Pointing();
 // Handles PC options input and forwards retail Options cancel to the pad edge.
 bool Run();
+/**
+ * Returns the pages a state's tabs show.
+ */
+std::span<const Page> OpenPages(const State &state);
+/**
+ * Reports whether the page shown edits keyboard or controller bindings.
+ */
+bool BindingPage(const State &state);
+/**
+ * Returns the width between a state's tabs.
+ */
+int TabStep(const State &state);
 /**
  * Reports whether binding capture or release of a newly bound input is pending.
  */

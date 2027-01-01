@@ -821,6 +821,11 @@ Writes are atomic: the file is written as `config.json.tmp` and renamed over `co
 | `log.keep` | int | 10 | 1 to 1000 | session logs kept in `logs/`, this session's included; older ones are deleted when the file opens |
 | `log.console` | bool | true | | copy log lines to stderr and the game's `printf` to stdout; applies live |
 | `log.categories` | object: category to level | empty | category names, levels as `log.level` without `auto` | levels for single categories, over `log.level`; see [LOGGING.md](LOGGING.md) |
+| `fnf.offset` | integer | 65 | -500 to 500 | milliseconds by which an FNF song's notes come later than its chart |
+| `fnf.scroll_speed` | number | 1 | 0.25 to 4 | multiplies each FNF song's own scroll speed |
+| `fnf.no_fail` | bool | false | | an FNF song goes on once the health bar is empty |
+| `fnf.keys` | object | D F J K and the arrows | `left`, `down`, `up`, `right` | keys of each FNF lane, apart from `input.bindings`; FNF SETTINGS on the Options screen (Triangle) rebinds them while the `fnf` datapack is enabled |
+| `fnf.buttons` | object | d-pad and face buttons | `left`, `down`, `up`, `right` | controller buttons of each FNF lane |
 
 Opening PC SETTINGS does not write `config.json`. `ConfigChange` stores changed
 settings and merges only those edits into the current file, preserving unknown

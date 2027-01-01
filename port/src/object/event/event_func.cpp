@@ -35,6 +35,7 @@
 #include "event_background.hpp"
 #include "event_func.hpp"
 #include "eventsprite.hpp"
+#include "fnf.hpp"
 #include "gaiji.hpp"
 #include "gamedata.hpp"
 #include "gamepad.hpp"
@@ -2961,6 +2962,8 @@ void EventSeqInit() {
 
     int k = {};
 
+    dc2::fnf::Finish();
+
     for (k = 0; k < EVENT_SPRITE2_NUM; k++) {
         EventSprite2[k].Initialize();
     }
@@ -3001,6 +3004,8 @@ void EdEventInit() {
     PakuMotionType2 = 0;
     EdEventInfoCommandInitialize();
     EventSeqInit();
+
+    dc2::fnf::Finish();
 
     for (i = 0; i < EVENT_SPRITE2_NUM; i++) {
         EventSprite2[i].Initialize();
@@ -3297,6 +3302,7 @@ void EdEventDraw() {
     esMother.Draw();
 
     for (sprite_no = 0; sprite_no < EVENT_SPRITE2_NUM; sprite_no++) {
+        const gfx::Interp2DScope motion(dc2::fnf::SpriteMotion(sprite_no));
         EventSprite2[sprite_no].NormalDraw();
     }
 
@@ -3309,6 +3315,7 @@ void EdEventFirstDraw() {
     int i = {};
 
     for (i = 0; i < EVENT_SPRITE2_NUM; i++) {
+        const gfx::Interp2DScope motion(dc2::fnf::SpriteMotion(i));
         EventSprite2[i].FirstDraw();
     }
 }
@@ -3324,6 +3331,8 @@ int EdEventFinish() {
     for (i = 0; i < EVENT_OBJECT_SEQ_NUM; i++) {
         ObjectSeq[i].Initialize(obj_seq_tbl, SEQ_NODE_NUM);
     }
+
+    dc2::fnf::Finish();
 
     for (j = 0; j < EVENT_SPRITE2_NUM; j++) {
         EventSprite2[j].Initialize();
@@ -3370,6 +3379,8 @@ int EdEventFinish() {
     EventMarker.Init();
     use_item_result = {};
     SetWorldCoordFlg = false;
+
+    dc2::fnf::Finish();
 
     for (k = 0; k < EVENT_SPRITE2_NUM; k++) {
         EventSprite2[k].Initialize();

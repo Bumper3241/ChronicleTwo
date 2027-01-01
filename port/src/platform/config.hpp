@@ -1,7 +1,9 @@
 #pragma once
 
+#include <array>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -44,6 +46,9 @@ inline constexpr bool kConfigInterpolationDefault = true;
 /** Most extra shots game.spheda_handicap adds to a Spheda hole's par. */
 inline constexpr int kSphedaHandicapMax = 5;
 
+/** Lanes of an FNF song: left, down, up and right. */
+inline constexpr int kFnfLanes = 4;
+
 struct Config : HostSettings {
     bool               interpolation = kConfigInterpolationDefault;
     ConfigRenderThread render_thread = ConfigRenderThread::Async;
@@ -85,6 +90,17 @@ struct Config : HostSettings {
     ConfigHaptics dualsense_haptics = ConfigHaptics::Full;
     // input.haptics_strength: gain on the DualSense actuators.
     float haptics_strength = 1.0f;
+    // fnf.*: the FNF datapack's own settings. Its lanes are read beside input.bindings, which they leave alone.
+    int   fnf_offset = 65;         /**< Milliseconds by which a song's notes come later than its chart says. */
+    float fnf_scroll_speed = 1.0f; /**< Multiplies each song's own scroll speed. */
+    bool  fnf_no_fail = false;     /**< Lets a song go on once the health bar is empty. */
+
+    std::array<std::vector<std::string>, kFnfLanes> fnf_keys{
+        {{"D", "Left"}, {"F", "Down"}, {"J", "Up"}, {"K", "Right"}}
+    }; /**< Keys and mouse buttons of each lane. */
+    std::array<std::vector<std::string>, kFnfLanes> fnf_buttons{
+        {{"dpleft", "x"}, {"dpdown", "a"}, {"dpup", "y"}, {"dpright", "b"}}
+    }; /**< Controller buttons of each lane. */
     // log.*: the logger's level, file, retention, console and per-category levels (docs/LOGGING.md).
     LogConfig log;
 

@@ -201,6 +201,32 @@ bool ApplyBindings(std::vector<ConfigKeyBinding> &destination, const Json &bindi
     return true;
 }
 
+constexpr const char *kFnfLaneNames[kFnfLanes] = {"left", "down", "up", "right"};
+
+// The lanes an object names; the others keep what they have.
+bool ReadLanes(const Json &value, std::array<std::vector<std::string>, kFnfLanes> &out) {
+    if (!value.is_object()) {
+        return false;
+    }
+    auto lanes = out;
+    for (std::size_t lane = 0; lane < lanes.size(); ++lane) {
+        const auto found = value.find(kFnfLaneNames[lane]);
+        if (found != value.end() && !ReadList(*found, lanes[lane])) {
+            return false;
+        }
+    }
+    out = std::move(lanes);
+    return true;
+}
+
+Json LanesJson(const std::array<std::vector<std::string>, kFnfLanes> &lanes) {
+    Json json = Json::object();
+    for (std::size_t lane = 0; lane < lanes.size(); ++lane) {
+        json[kFnfLaneNames[lane]] = lanes[lane];
+    }
+    return json;
+}
+
 bool ReadLogLevel(const Json &value, std::optional<LogLevel> &out) {
     if (!value.is_string()) {
         return false;
@@ -443,6 +469,21 @@ bool Apply(Config &config, std::string_view name, const Json &value) {
     if (name == "input.gamepad_bindings") {
         return ApplyBindings(config.pad_bindings, value, name);
     }
+    if (name == "fnf.offset") {
+        return ReadNumber(value, config.fnf_offset, [](int ms) { return ms >= -500 && ms <= 500; });
+    }
+    if (name == "fnf.scroll_speed") {
+        return ReadNumber(value, config.fnf_scroll_speed, [](float speed) { return speed >= 0.25f && speed <= 4.0f; });
+    }
+    if (name == "fnf.no_fail") {
+        return ReadBool(value, config.fnf_no_fail);
+    }
+    if (name == "fnf.keys") {
+        return ReadLanes(value, config.fnf_keys);
+    }
+    if (name == "fnf.buttons") {
+        return ReadLanes(value, config.fnf_buttons);
+    }
     if (name == "log.level") {
         return ReadLogLevel(value, config.log.level);
     }
@@ -626,6 +667,11 @@ std::string ConfigSerialize(const Config &config) {
     root["input"]["mouse_release"] = s.mouse_release_keys;
     root["input"]["bindings"] = std::move(bindings);
     root["input"]["gamepad_bindings"] = std::move(pad_bindings);
+    root["fnf"]["offset"] = config.fnf_offset;
+    root["fnf"]["scroll_speed"] = Shortest(config.fnf_scroll_speed);
+    root["fnf"]["no_fail"] = config.fnf_no_fail;
+    root["fnf"]["keys"] = LanesJson(config.fnf_keys);
+    root["fnf"]["buttons"] = LanesJson(config.fnf_buttons);
     Json log_categories = Json::object();
     for (const auto &[category, level] : config.log.categories) {
         log_categories[std::string(LogCategoryName(category))] = LogLevelName(level);

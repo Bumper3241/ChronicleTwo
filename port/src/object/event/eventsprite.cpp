@@ -6,6 +6,7 @@
 #include "actionchara.hpp"
 #include "cameracontrol.hpp"
 #include "eventsprite.hpp"
+#include "gfx/gfx.hpp"
 #include "mg_drawenv.hpp"
 #include "mg_drawprim.hpp"
 #include "mg_frame.hpp"
@@ -398,6 +399,11 @@ void CEventSprite2::Draw() {
     prim.Initialize(nullptr, nullptr);
     prim.DepthTestEnable(1);
     prim.DepthTest(MG_DEPTH_TEST_ALWAYS);
+
+    // Display frames only slide sprites that leave the depth buffer alone.
+    if (gfx::CurrentInterp2D().key != 0) {
+        prim.ZMask(MG_Z_MASK_MASKED);
+    }
 
     if (texture != nullptr) {
         prim.TextureMapEnable(1);

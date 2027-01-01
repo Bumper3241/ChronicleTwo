@@ -15,6 +15,7 @@
 
 #include "camera_fixed.hpp"
 #include "exitcodes.hpp"
+#include "fnf.hpp"
 #include "gfx/displaylist.hpp"
 #include "gfx/gfx.hpp"
 #include "log/log.hpp"
@@ -548,15 +549,32 @@ void RepublishMouse() {
     gfx::WakeRenderThread();
 }
 
+// While an FNF song runs, its keys are polled as often as the mouse is, so a press is timed to the millisecond rather
+// than to the next tick.
+void PollFnfLanes() {
+    if (!WindowPollEvents()) {
+        std::exit(kExitOk);
+    }
+    InputPoll();
+    dc2::fnf::Sample();
+}
+
 bool BetweenTicks(double fraction, Clock::time_point next_tick) {
+    const bool lanes = dc2::fnf::Listening() && !ClockUnbounded();
+    if (lanes) {
+        PollFnfLanes();
+    }
+
     // The render thread presents while the game thread waits. While the mouse drives the pointer or the
     // fixed-camera look, the game thread polls it about once a millisecond; otherwise it sleeps until the tick.
     if (PresentAsync()) {
         PollFpsToggle();
-        if (!PresentMouseActive() || ClockUnbounded() || mgPortLastList() == nullptr || Clock::now() >= next_tick) {
+        if ((!PresentMouseActive() && !lanes) || ClockUnbounded() || mgPortLastList() == nullptr || Clock::now() >= next_tick) {
             return false;
         }
-        RepublishMouse();
+        if (PresentMouseActive()) {
+            RepublishMouse();
+        }
         std::this_thread::sleep_until(std::min(next_tick, Clock::now() + std::chrono::milliseconds(1)));
         return true;
     }

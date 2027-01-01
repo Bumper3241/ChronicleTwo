@@ -418,7 +418,84 @@ std::vector<Page> MakePages() {
     return pages;
 }
 
+constexpr const char *kLaneLabels[kFnfLanes] = {"Left note", "Down note", "Up note", "Right note"};
+
+std::array<std::vector<std::string>, kFnfLanes> &Lanes(Config &config, bool pad) { return pad ? config.fnf_buttons : config.fnf_keys; }
+
+std::vector<Row> LaneRows(bool pad) {
+    std::vector<Row> rows;
+    for (int lane = 0; lane < kFnfLanes; ++lane) {
+        const auto value = [lane, pad](const Config &config) {
+            std::string text;
+            for (const std::string &source : (pad ? config.fnf_buttons : config.fnf_keys)[lane]) {
+                text += (text.empty() ? "" : ", ") + (pad ? PadButtonName(source, config) : source);
+            }
+            return text.empty() ? std::string("None") : text;
+        };
+        rows.push_back({.key = std::format("fnf.{}.{}", pad ? "buttons" : "keys", lane), .label = kLaneLabels[lane], .help = pad ? "Confirm, then press a controller button. Only FNF\nsongs use it; the game's own controls are not changed." : "Confirm, then press a key or mouse button. Only FNF\nsongs use it; the game's own controls are not changed.", .value = value, .step = {}, .action = std::format("fnf_lane_{}", lane), .pad = pad, .lane = lane});
+    }
+    return rows;
+}
+
+Row NoteOffset() {
+    Row row{.key = "fnf.offset", .label = "Note offset", .help = "Raise it if the notes come before the beat you hear,\nlower it if they come after."};
+    row.value = [](const Config &c) { return std::format("{} ms", c.fnf_offset); };
+    row.step = [](Config &c, int direction) { c.fnf_offset = std::clamp(c.fnf_offset + direction * 5, -300, 300); };
+    return row;
+}
+
+std::vector<Page> MakeFnfPages() {
+    return {
+        {.name = "Play",     .rows = {
+                             NoteOffset(),
+                             Number<&Config::fnf_scroll_speed>("fnf.scroll_speed", "Scroll speed", "How fast notes move, over each song's own speed.\nIt does not change the song or the timing.", {.5, .55, .6, .65, .7, .75, .8, .85, .9, .95, 1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.4, 1.5, 1.75, 2}, 100, "%"),
+                             Choice<&Config::fnf_no_fail>("fnf.no_fail", "No fail", "On lets a song go on once your health runs out.", {"Off", "On"}),
+                         }  },
+        {.name = "Keyboard", .rows = LaneRows(false)},
+        {.name = "Gamepad",  .rows = LaneRows(true) },
+    };
+}
+
 } // namespace
+
+std::span<const Page> FnfPages() {
+    static const std::vector<Page> pages = MakeFnfPages();
+    return pages;
+}
+
+bool SetLaneBinding(Config &config, int lane, bool pad, std::string_view source) {
+    if (lane < 0 || lane >= kFnfLanes) {
+        return false;
+    }
+    const bool mouse = source.size() == 6 && source.starts_with("Mouse") && source[5] >= '1' && source[5] <= '5';
+    if (pad ? FindPadButton(source) == nullptr : source == "Escape" || (InputScancodeFromName(source) < 0 && !mouse)) {
+        return false;
+    }
+    auto                          &lanes = Lanes(config, pad);
+    const std::vector<std::string> names{std::string(source)};
+    const auto                     previous = std::exchange(lanes[lane], names);
+    for (int other = 0; other < kFnfLanes; ++other) {
+        if (other != lane && std::erase(lanes[other], names.front()) != 0 && lanes[other].empty()) {
+            std::ranges::copy_if(previous, std::back_inserter(lanes[other]), [&](const std::string &name) { return name != names.front(); });
+        }
+    }
+    return previous != names;
+}
+
+void ResetLaneBinding(Config &config, int lane, bool pad) {
+    if (lane < 0 || lane >= kFnfLanes) {
+        return;
+    }
+    Config      defaults;
+    auto       &lanes = Lanes(config, pad);
+    const auto &original = Lanes(defaults, pad);
+    lanes[lane] = original[lane];
+    for (int other = 0; other < kFnfLanes; ++other) {
+        if (other != lane && std::ranges::any_of(original[lane], [&](const std::string &name) { return std::ranges::find(lanes[other], name) != lanes[other].end(); })) {
+            lanes[other] = original[other];
+        }
+    }
+}
 
 std::span<const Page> Pages() {
     static const std::vector<Page> pages = MakePages();
@@ -599,6 +676,14 @@ std::string ButtonName(std::string_view action, const Config &config) {
     if (action == "square") {
         return xbox ? "X" : sw ? "Y"
                                : "Square";
+    }
+    if (action == "triangle") {
+        return xbox ? "Y" : sw ? "X"
+                               : "Triangle";
+    }
+    if (action == "start") {
+        return sw ? "Plus" : xbox ? "Menu"
+                                  : "Start";
     }
     if (action == "select") {
         return sw ? "Minus" : xbox                           ? "View"

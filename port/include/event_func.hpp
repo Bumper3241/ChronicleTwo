@@ -42,7 +42,7 @@ enum EventStorageExtent {
     EVENT_LOCAL_NUM = 0x40,         /**< Words in each event-local flag and counter array. */
     PAKU_NAME_SIZE = 0x40,          /**< Bytes in each mouth-animation or motion name. */
     SEQ_NODE_NUM = 0x100,           /**< Command entries in each event sequence table. */
-    EVENT_SPRITE2_NUM = 0x30,       /**< Event sprites an event can place. */
+    EVENT_SPRITE2_NUM = 0x80,       /**< Event sprites an event can place; retail has 0x30, and the FNF songs need more. */
     EVENT_OBJECT_SEQ_NUM = 0x20,    /**< Object sequences an event can run at once. */
     EVENT_EXT_FUNC_NUM = 0x5DC,     /**< Slots in the table of external event script commands. */
     EVENT_SND_BUFFER_SIZE = 0x801,  /**< Quadwords in the buffer that event sound banks load into. */

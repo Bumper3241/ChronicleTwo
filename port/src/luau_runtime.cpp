@@ -36,6 +36,8 @@
 #include <utility>
 #include <vector>
 
+#include "event_func.hpp"
+#include "fnf.hpp"
 #include "log/game_output.hpp"
 #include "log/log.hpp"
 #include "luau_bindings.hpp"
@@ -1406,6 +1408,124 @@ void RegisterCmath(lua_State *lua) {
 
 /**
  *
+ * fnfhost.begin: starts a song's timed lanes. @see dc2::fnf::Begin
+ *
+ */
+int FnfBegin(lua_State * /*lua*/) {
+    dc2::fnf::Begin();
+    return 0;
+}
+
+/**
+ *
+ * fnfhost.finish: ends a song's timed lanes and its gliding sprites.
+ *
+ */
+int FnfFinish(lua_State * /*lua*/) {
+    dc2::fnf::Finish();
+    return 0;
+}
+
+/**
+ *
+ * fnfhost.time: the milliseconds at which this tick began, and how far past that a gliding sprite should be placed.
+ *
+ */
+int FnfTime(lua_State *lua) {
+    lua_pushnumber(lua, dc2::fnf::TickTime());
+    lua_pushnumber(lua, dc2::fnf::GlideAhead());
+    return 2;
+}
+
+/**
+ *
+ * fnfhost.press: takes the oldest lane press not taken yet, as its lane from 1 to 4 and its time, or nil.
+ *
+ */
+int FnfPress(lua_State *lua) {
+    const auto press = dc2::fnf::TakePress();
+    if (!press) {
+        lua_pushnil(lua);
+        return 1;
+    }
+    lua_pushinteger(lua, press->lane + 1);
+    lua_pushnumber(lua, press->time);
+    return 2;
+}
+
+/**
+ *
+ * fnfhost.held: whether a lane, from 1 to 4, is held down.
+ *
+ */
+int FnfHeld(lua_State *lua) {
+    lua_pushboolean(lua, dc2::fnf::LaneHeld(luaL_checkinteger(lua, 1) - 1) ? 1 : 0);
+    return 1;
+}
+
+/**
+ *
+ * fnfhost.glide: makes display frames slide an event sprite between ticks, from where it is drawn next.
+ *
+ */
+int FnfGlide(lua_State *lua) {
+    dc2::fnf::Glide(luaL_checkinteger(lua, 1), true);
+    return 0;
+}
+
+/**
+ *
+ * fnfhost.settings: FNF SETTINGS' note offset in milliseconds, scroll speed multiplier and no fail.
+ *
+ */
+int FnfSettings(lua_State *lua) {
+    const Config &config = ConfigGet();
+    lua_pushinteger(lua, config.fnf_offset);
+    lua_pushnumber(lua, config.fnf_scroll_speed);
+    lua_pushboolean(lua, config.fnf_no_fail ? 1 : 0);
+    return 3;
+}
+
+/**
+ *
+ * fnfhost.prompt: the key or button for "confirm" or "back" on the device last used.
+ *
+ */
+int FnfPrompt(lua_State *lua) {
+    const std::string name = dc2::fnf::PromptName(luaL_checkstring(lua, 1));
+    lua_pushlstring(lua, name.data(), name.size());
+    return 1;
+}
+
+/**
+ *
+ * Creates the global fnfhost table, which the FNF datapack's scripts play songs with.
+ *
+ */
+void RegisterFnfHost(lua_State *lua) {
+    constexpr std::pair<const char *, lua_CFunction> functions[] = {
+        {"begin",    FnfBegin   },
+        {"finish",   FnfFinish  },
+        {"time",     FnfTime    },
+        {"press",    FnfPress   },
+        {"held",     FnfHeld    },
+        {"glide",    FnfGlide   },
+        {"settings", FnfSettings},
+        {"prompt",   FnfPrompt  },
+    };
+    lua_createtable(lua, 0, static_cast<int>(std::size(functions)) + 1);
+    for (const auto &[name, function] : functions) {
+        lua_pushcfunction(lua, function, name);
+        lua_setfield(lua, -2, name);
+    }
+    lua_pushinteger(lua, EVENT_SPRITE2_NUM);
+    lua_setfield(lua, -2, "sprites");
+    lua_setreadonly(lua, -1, 1);
+    lua_setglobal(lua, "fnfhost");
+}
+
+/**
+ *
  * Creates the Luau state once: standard libraries, the interrupt hook, require, native namespaces and sandboxing.
  *
  */
@@ -1430,6 +1550,7 @@ lua_State *EnsureState() {
     RegisterNamespaces(state);
     RegisterCmath(state);
     RegisterVmHost(state);
+    RegisterFnfHost(state);
 
     lua_createtable(state, 0, 0);
     module_cache_ref = lua_ref(state, -1);

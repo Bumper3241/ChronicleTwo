@@ -5,6 +5,7 @@
 #include <string>
 #include <utility>
 
+#include "fnf.hpp"
 #include "gamepad.hpp"
 #include "mainloop.hpp"
 #include "menu_mouse.hpp"
@@ -51,7 +52,7 @@ bool Inside(float x, float y, float left, float top, float right, float bottom) 
     return x >= left && x < right && y >= top && y < bottom;
 }
 
-const Row &CurrentRow() { return Pages()[g_screen.page].rows[g_screen.row[g_screen.page]]; }
+const Row &CurrentRow() { return OpenPages(g_screen)[g_screen.page].rows[g_screen.row[g_screen.page]]; }
 
 void Save(const Config &config) {
     g_screen.save_failed = !DisplayApply([&] { return ConfigChange(config); });
@@ -81,9 +82,12 @@ void Close() {
     MenuSePlay(SYSTEM_SE_CANCEL);
 }
 
-void Open() {
+void Open(bool fnf) {
+    const bool fnf_entry = g_screen.fnf_entry;
     g_screen = {};
     g_screen.open = true;
+    g_screen.fnf = fnf;
+    g_screen.fnf_entry = fnf_entry;
     g_screen.save_failed = !ConfigSaved();
     ListResolutions();
     g_wait_source.clear();
@@ -94,7 +98,10 @@ void Open() {
 void Activate(const Hit &hit) {
     switch (hit.kind) {
         case HitKind::Entry:
-            Open();
+            Open(false);
+            break;
+        case HitKind::FnfEntry:
+            Open(true);
             break;
         case HitKind::Tab:
             SelectPage(g_screen, hit.index);
@@ -118,7 +125,9 @@ void Activate(const Hit &hit) {
             break;
         case HitKind::ResetBinding: {
             Config config = ConfigGet();
-            if (CurrentRow().pad) {
+            if (CurrentRow().lane >= 0) {
+                ResetLaneBinding(config, CurrentRow().lane, CurrentRow().pad);
+            } else if (CurrentRow().pad) {
                 ResetPadBinding(config, CurrentRow().action);
             } else {
                 ResetBinding(config, CurrentRow().action);
@@ -151,6 +160,7 @@ void Track(bool on) {
     g_drain = false;
     g_wait_source.clear();
     g_screen = {};
+    g_screen.fnf_entry = on && dc2::fnf::Installed();
     g_pointing = false;
     const auto &sample = MenuMouseTake();
     g_pointer_x = sample.x;
@@ -158,6 +168,12 @@ void Track(bool on) {
 }
 
 } // namespace
+
+std::span<const Page> OpenPages(const State &state) { return state.fnf ? FnfPages() : Pages(); }
+
+int TabStep(const State &state) { return state.fnf ? (kRight - kLeft) / kFnfPages : kTabStep; }
+
+bool BindingPage(const State &state) { return !OpenPages(state)[state.page].rows.front().action.empty(); }
 
 bool Capturing() { return g_screen.binding >= 0 || !g_wait_source.empty(); }
 
@@ -204,7 +220,7 @@ bool Run() {
             const std::string key = InputTakeBindKey(false);
             if (!button.empty()) {
                 Config config = ConfigGet();
-                if (SetPadBinding(config, CurrentRow().action, button)) {
+                if (CurrentRow().lane >= 0 ? SetLaneBinding(config, CurrentRow().lane, true, button) : SetPadBinding(config, CurrentRow().action, button)) {
                     Save(config);
                 }
                 g_screen.binding = -1;
@@ -219,7 +235,7 @@ bool Run() {
         const std::string key = InputTakeBindKey(false);
         if (!key.empty()) {
             Config config = ConfigGet();
-            if (SetBinding(config, CurrentRow().action, key)) {
+            if (CurrentRow().lane >= 0 ? SetLaneBinding(config, CurrentRow().lane, false, key) : SetBinding(config, CurrentRow().action, key)) {
                 Save(config);
             }
             g_screen.binding = -1;
@@ -233,7 +249,11 @@ bool Run() {
     }
     if (!g_screen.open) {
         if (pressed & PAD_SELECT) {
-            Open();
+            Open(false);
+            return true;
+        }
+        if ((pressed & PAD_TRIANGLE) && g_screen.fnf_entry) {
+            Open(true);
             return true;
         }
     } else if (pressed != 0) {
@@ -326,7 +346,9 @@ View FitView(const gfx::LogicalRect &bounds, const gfx::LogicalRect &visible, co
 }
 
 View CurrentView(const State &state) {
-    return FitView(state.open ? kPageBounds : kEntryBounds, gfx::VisibleLogicalRect(gfx::kMainTarget),
+    return FitView(state.open ? kPageBounds : state.fnf_entry ? kEntriesBounds
+                                                              : kEntryBounds,
+                   gfx::VisibleLogicalRect(gfx::kMainTarget),
                    gfx::LogicalFrame(), gfx::CurrentFrameLayout().ui_scale);
 }
 
@@ -335,22 +357,27 @@ Hit HitTest(const State &state, float x, float y) {
         return Inside(x, y, kLeft, 343, kLeft + 105, 370) ? Hit{.kind = HitKind::Back} : Hit{};
     }
     if (!state.open) {
+        if (state.fnf_entry && Inside(x, y, 116, 51, 276, 76)) {
+            return {.kind = HitKind::FnfEntry};
+        }
         return Inside(x, y, 284, 51, 444, 76) ? Hit{.kind = HitKind::Entry} : Hit{};
     }
-    for (int page = 0; page < kPages; ++page) {
-        if (Inside(x, y, kLeft + page * kTabStep, 91, kLeft + (page + 1) * kTabStep, 114)) {
+    const int tabs = static_cast<int>(OpenPages(state).size());
+    const int step = TabStep(state);
+    for (int page = 0; page < tabs; ++page) {
+        if (Inside(x, y, kLeft + page * step, 91, kLeft + (page + 1) * step, 114)) {
             return {.kind = HitKind::Tab, .index = page};
         }
     }
     if (Inside(x, y, kLeft, 343, kLeft + 105, 370)) {
         return {.kind = HitKind::Back};
     }
-    if (BindingPage(state.page) && Inside(x, y, 272, 343, kRight, 370)) {
+    if (BindingPage(state) && Inside(x, y, 272, 343, kRight, 370)) {
         return {.kind = HitKind::ResetBinding};
     }
     if (Inside(x, y, kLeft, kRowY, kRight, kRowY + kVisibleRows * kRowStep)) {
         int row = state.first[state.page] + static_cast<int>(y - kRowY) / kRowStep;
-        if (std::cmp_less(row, Pages()[state.page].rows.size())) {
+        if (std::cmp_less(row, OpenPages(state)[state.page].rows.size())) {
             return {.kind = HitKind::Row, .index = row, .direction = x < kValueX + 65 ? -1 : 1};
         }
     }
@@ -359,7 +386,8 @@ Hit HitTest(const State &state, float x, float y) {
 
 bool SelectPage(State &state, int page) {
     const int previous = state.page;
-    state.page = (page + kPages) % kPages;
+    const int tabs = static_cast<int>(OpenPages(state).size());
+    state.page = (page + tabs) % tabs;
     state.binding = -1;
     if (state.page == previous) {
         return false;
@@ -369,7 +397,7 @@ bool SelectPage(State &state, int page) {
 }
 
 void MoveRow(State &state, int direction) {
-    const int count = static_cast<int>(Pages()[state.page].rows.size());
+    const int count = static_cast<int>(OpenPages(state)[state.page].rows.size());
     int      &row = state.row[state.page];
     row = std::clamp(row + direction, 0, count - 1);
     int &first = state.first[state.page];

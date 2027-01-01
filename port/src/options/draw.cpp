@@ -97,24 +97,30 @@ void Draw() {
     if (!g_screen.open) {
         Plate(284, 51, 160, 25, hit.kind == HitKind::Entry);
         Text(ButtonName("select", config) + ": " + kPageTitle, 291, 54, 147, true, 13);
+        if (g_screen.fnf_entry) {
+            Plate(116, 51, 160, 25, hit.kind == HitKind::FnfEntry);
+            Text(ButtonName("triangle", config) + ": " + kFnfTitle, 121, 54, 152, true, 13);
+        }
     } else {
         Backdrop();
         // The original scrollbar remains a useful track, with this page's own thumb and count.
         Fill(446, 98, 5, 225, 16, 13, 9);
-        const auto &page = Pages()[g_screen.page];
+        const auto  pages = OpenPages(g_screen);
+        const auto &page = pages[g_screen.page];
         const int   count = static_cast<int>(page.rows.size());
         const int   first = g_screen.first[g_screen.page];
         const int   shown = std::min(kVisibleRows, count);
         const int   thumb_h = 221 * shown / count;
         const int   thumb_y = 100 + (count > shown ? (221 - thumb_h) * first / (count - shown) : 0);
         Fill(447, thumb_y, 3, thumb_h, 95, 67, 35);
-        Text(kPageTitle, 83, 55, 190, true, 18);
-        Text(std::format("{} / {}", g_screen.page + 1, Pages().size()), 385, 56, 60, false, 14);
-        for (int p = 0; p < kPages; ++p) {
-            const int  x = kLeft + p * kTabStep;
+        Text(g_screen.fnf ? kFnfTitle : kPageTitle, 83, 55, 190, true, 18);
+        Text(std::format("{} / {}", g_screen.page + 1, pages.size()), 385, 56, 60, false, 14);
+        const int step = TabStep(g_screen);
+        for (int p = 0; p < static_cast<int>(pages.size()); ++p) {
+            const int  x = kLeft + p * step;
             const bool selected = p == g_screen.page;
-            Plate(x, 91, kTabStep - 3, 23, selected || (hit.kind == HitKind::Tab && hit.index == p));
-            Text(Pages()[p].name, x + 4, 93, kTabStep - 9, selected, 13);
+            Plate(x, 91, step - 3, 23, selected || (hit.kind == HitKind::Tab && hit.index == p));
+            Text(pages[p].name, x + 4, 93, step - 9, selected, 13);
         }
         for (int row = first; row < std::min(count, first + kVisibleRows); ++row) {
             int         y = kRowY + (row - first) * kRowStep;
@@ -142,7 +148,7 @@ void Draw() {
              332, 314, 103, false, 12);
         Plate(kLeft, 343, 105, 27, hit.kind == HitKind::Back);
         Text(g_screen.binding >= 0 ? "Cancel capture" : "Back to Options", kLeft + 5, 348, 96, false, 12);
-        if (BindingPage(g_screen.page) && g_screen.binding < 0) {
+        if (BindingPage(g_screen) && g_screen.binding < 0) {
             Plate(272, 343, kRight - 272, 27, hit.kind == HitKind::ResetBinding);
             Text(ButtonName("square", config) + ": Restore binding", 278, 348, kRight - 284, false, 12);
         }
@@ -150,7 +156,7 @@ void Draw() {
             Help("Could not save config.json. Settings work this session.\nCheck the folder above the saves; change a setting to retry.");
         } else if (DisplayGetWarning() != DisplayWarning::None) {
             Help("The display could not apply that mode.\nThe setting shows the mode the window kept.");
-        } else if (g_screen.binding >= 0 && g_screen.page == kPadBindingsPage) {
+        } else if (g_screen.binding >= 0 && page.rows[g_screen.binding].pad) {
             Help("Press a controller button or trigger. Escape or five\nseconds cancels. A button another one has swaps.");
         } else if (g_screen.binding >= 0) {
             Help("Press a key or mouse button. Escape cancels.\nEscape is reserved and cannot be bound.");

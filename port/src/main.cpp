@@ -25,6 +25,7 @@
 #include "crash/crash.hpp"
 #include "dataread.hpp"
 #include "exitcodes.hpp"
+#include "fnf.hpp"
 #include "gfx/gfx.hpp"
 #include "identity.hpp"
 #include "input/gamepad_state.hpp"
@@ -328,6 +329,7 @@ void PumpHost() {
     DisplayPump();
     InputPoll();
     InputScriptApply(mgPortFrameCount());
+    dc2::fnf::Sample();
 
     // SetFrameLayout recreates frame targets; it must not run inside a tick's recording.
     if (!gfx::InFrame()) {
