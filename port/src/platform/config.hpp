@@ -48,6 +48,9 @@ inline constexpr int kSphedaHandicapMax = 5;
 
 /** Lanes of an FNF song: left, down, up and right. */
 inline constexpr int kFnfLanes = 4;
+/** Inputs an FNF song reads: its lanes, then the reset button. */
+inline constexpr int kFnfInputs = kFnfLanes + 1;
+inline constexpr int kFnfReset = kFnfLanes;
 
 struct Config : HostSettings {
     bool               interpolation = kConfigInterpolationDefault;
@@ -91,16 +94,19 @@ struct Config : HostSettings {
     // input.haptics_strength: gain on the DualSense actuators.
     float haptics_strength = 1.0f;
     // fnf.*: the FNF datapack's own settings. Its lanes are read beside input.bindings, which they leave alone.
-    int   fnf_offset = 65;         /**< Milliseconds by which a song's notes come later than its chart says. */
-    float fnf_scroll_speed = 1.0f; /**< Multiplies each song's own scroll speed. */
-    bool  fnf_no_fail = false;     /**< Lets a song go on once the health bar is empty. */
+    int   fnf_offset = 65;          /**< Milliseconds by which a song's notes come later than its chart says. */
+    float fnf_scroll_speed = 1.0f;  /**< Multiplies each song's own scroll speed. */
+    bool  fnf_no_fail = false;      /**< Lets a song go on once the health bar is empty. */
+    bool  fnf_downscroll = false;   /**< Notes fall to targets at the bottom instead of rising to the top. */
+    bool  fnf_ghost_tapping = true; /**< A press with no note to hit costs nothing. */
+    bool  fnf_reset = true;         /**< The reset button gives a song up. */
 
-    std::array<std::vector<std::string>, kFnfLanes> fnf_keys{
-        {{"D", "Left"}, {"F", "Down"}, {"J", "Up"}, {"K", "Right"}}
-    }; /**< Keys and mouse buttons of each lane. */
-    std::array<std::vector<std::string>, kFnfLanes> fnf_buttons{
-        {{"dpleft", "x"}, {"dpdown", "a"}, {"dpup", "y"}, {"dpright", "b"}}
-    }; /**< Controller buttons of each lane. */
+    std::array<std::vector<std::string>, kFnfInputs> fnf_keys{
+        {{"D", "Left"}, {"F", "Down"}, {"J", "Up"}, {"K", "Right"}, {"R"}}
+    }; /**< Keys and mouse buttons of each lane, then of the reset button. */
+    std::array<std::vector<std::string>, kFnfInputs> fnf_buttons{
+        {{"dpleft", "x"}, {"dpdown", "a"}, {"dpup", "y"}, {"dpright", "b"}, {}}
+    }; /**< Controller buttons of each lane, then of the reset button. */
     // log.*: the logger's level, file, retention, console and per-category levels (docs/LOGGING.md).
     LogConfig log;
 

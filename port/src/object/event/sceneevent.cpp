@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "collision.hpp"
+#include "fnf.hpp"
 #include "funcpoint.hpp"
 #include "log/game_output.hpp"
 #include "map.hpp"
@@ -89,7 +90,12 @@ void CScene::UpDateMapInfo() {
             }
         }
 
-        mgSetBackGround(lighting->bg_color);
+        if (dc2::fnf::BlackedOut()) {
+            mgFogEnable(0);
+            mgSetBackGround(0.0f, 0.0f, 0.0f, 128.0f);
+        } else {
+            mgSetBackGround(lighting->bg_color);
+        }
     }
 }
 

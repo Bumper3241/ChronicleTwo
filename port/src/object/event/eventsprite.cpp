@@ -401,8 +401,9 @@ void CEventSprite2::Draw() {
     prim.DepthTestEnable(1);
     prim.DepthTest(MG_DEPTH_TEST_ALWAYS);
 
-    // Display frames only slide sprites that leave the depth buffer alone.
-    if (gfx::CurrentInterp2D().key != 0) {
+    // Display frames only slide sprites that leave the depth buffer alone, and only those follow the interface scale, so
+    // a song's sprites all do.
+    if (gfx::CurrentInterp2D().key != 0 || dc2::fnf::Listening()) {
         prim.ZMask(MG_Z_MASK_MASKED);
     }
 

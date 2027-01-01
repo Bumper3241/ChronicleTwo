@@ -19,7 +19,8 @@ bool DrawTitleLettering(mgCDrawPrim &prim, float x, float y, mgRect<int> cell);
 
 /**
  *
- * Draws a title menu button with any text, on the blank plate of the title atlas the prim must hold.
+ * Draws a title menu button with any text, on the blank plate of the title atlas the prim must hold. With the original
+ * text font it is as soft as the painted buttons beside it.
  *
  */
 bool DrawTitleButton(mgCDrawPrim &prim, float x, float y, std::string_view text);

@@ -37,7 +37,7 @@ struct Row {
     std::function<void(Config &, int)>         step;
     std::string                                action;
     bool                                       pad = false; /**< Selects the action's controller binding. */
-    int                                        lane = -1;   /**< FNF lane the row binds instead of a game action. */
+    int                                        lane = -1;   /**< FNF lane, or kFnfReset, the row binds instead of a game action. */
 };
 
 struct Page {
@@ -51,11 +51,13 @@ std::span<const Page> Pages();
  */
 std::span<const Page> FnfPages();
 /**
- * Binds a key, mouse button or, with pad, a controller button to an FNF lane; a lane that had it takes the old ones.
+ * Binds a key, mouse button or, with pad, a controller button to an FNF lane or kFnfReset. A lane left without any
+ * takes the old ones; the reset button is left unbound instead.
  */
 bool SetLaneBinding(Config &config, int lane, bool pad, std::string_view source);
 /**
- * Restores an FNF lane's default keys or controller buttons, and any other lane's that one of them was given to.
+ * Restores the default keys or controller buttons of an FNF lane or kFnfReset, and of any other that one of them was
+ * given to.
  */
 void                  ResetLaneBinding(Config &config, int lane, bool pad);
 bool                  StepRow(const Row &row, Config &config, int direction);

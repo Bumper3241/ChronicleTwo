@@ -8,6 +8,7 @@
 #include <map>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "mg_drawprim.hpp"
@@ -227,7 +228,7 @@ float LetteringAdvance(dc2::font::Typeface typeface, std::string_view text) {
 }
 
 bool DrawLettering(mgCDrawPrim &prim, const LetteringStyle &style, std::string_view text, float x, float base_y,
-                   float em_x, float em_y, float texel_x, float texel_y, LetteringAlign align) {
+                   float em_x, float em_y, float texel_x, float texel_y, LetteringAlign align, bool painted) {
     const ttffont::Face *face = dc2::font::FaceOf(style.typeface);
     if (!face || text.empty() || !(em_x > 0) || !(em_y > 0) || !(texel_x > 0) || !(texel_y > 0)) {
         return false;
@@ -238,11 +239,20 @@ bool DrawLettering(mgCDrawPrim &prim, const LetteringStyle &style, std::string_v
     const gfx::Vertex2D origin = mgPortPrimVertex(prim, pen_x, base_y, 0, 0, 0, none);
     const gfx::Vertex2D step = mgPortPrimVertex(prim, pen_x + 1, base_y + 1, 0, 0, 0, none);
     const auto          mapping = gfx::GetUiMapping(mgPortCurrentTarget());
-    const float         px_x = (step.x - origin.x) * mapping.scale_x; // target pixels a logical pixel
-    const float         px_y = (step.y - origin.y) * mapping.scale_y;
-    float               pen_px = origin.x * mapping.scale_x + mapping.offset_x;
-    const float         base_px = std::round(origin.y * mapping.scale_y + mapping.offset_y);
-    if (!std::isfinite(pen_px) || !std::isfinite(base_px) || !(px_x > 0) || !(px_y > 0)) {
+    float               px_x = (step.x - origin.x) * mapping.scale_x; // image pixels a logical pixel
+    float               px_y = (step.y - origin.y) * mapping.scale_y;
+    if (!std::isfinite(px_x) || !std::isfinite(px_y) || !(px_x > 0) || !(px_y > 0)) {
+        return false;
+    }
+    // A painted image has one pixel a logical pixel, from the logical frame's corner, and each covers several of the
+    // target's.
+    const float cover_x = painted ? std::exchange(px_x, 1.0f) : 1.0f;
+    const float cover_y = painted ? std::exchange(px_y, 1.0f) : 1.0f;
+    const float corner_x = painted ? mapping.offset_x : 0.0f;
+    const float corner_y = painted ? mapping.offset_y : 0.0f;
+    float       pen_px = (origin.x * mapping.scale_x + mapping.offset_x - corner_x) / cover_x;
+    const float base_px = std::round((origin.y * mapping.scale_y + mapping.offset_y - corner_y) / cover_y);
+    if (!std::isfinite(pen_px) || !std::isfinite(base_px)) {
         return false;
     }
     const auto key_of = [&](float pen) {
@@ -263,11 +273,11 @@ bool DrawLettering(mgCDrawPrim &prim, const LetteringStyle &style, std::string_v
     }
     std::uint8_t color[4];
     mgPortPrimColor(prim, color);
-    // The image sits on whole target pixels, so each texel lands on one pixel and nothing is resampled.
+    // Unless painted, the image sits on whole target pixels, so each texel lands on one pixel and nothing is resampled.
     auto vertex = [&](float vx, float vy, float u, float v) {
         gfx::Vertex2D out = origin;
-        out.x = (vx - mapping.offset_x) / mapping.scale_x;
-        out.y = (vy - mapping.offset_y) / mapping.scale_y;
+        out.x = (vx * cover_x + corner_x - mapping.offset_x) / mapping.scale_x;
+        out.y = (vy * cover_y + corner_y - mapping.offset_y) / mapping.scale_y;
         out.u = u;
         out.v = v;
         std::copy(color, color + 4, out.color);

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <deque>
+#include <utility>
 
 #include "event_func.hpp"
 #include "mglib.hpp"
@@ -28,9 +29,11 @@ struct SpriteGlide {
 };
 
 bool                                       listening = false;
-std::array<bool, kFnfLanes>                held{};
+std::array<bool, kFnfInputs>               held{};
 std::deque<Press>                          presses;
 std::array<SpriteGlide, EVENT_SPRITE2_NUM> glides{};
+bool                                       reset_pressed = false;
+bool                                       blackout = false;
 std::uint64_t                              next_generation = 0;
 std::array<bool, EVENT_SPRITE2_NUM>        sharp{};
 std::optional<double>                      paused_at;         // RealTime of the pause under way.
@@ -87,6 +90,7 @@ void Finish() {
     time_paused = 0.0;
     listening = false;
     presses.clear();
+    reset_pressed = false;
     held.fill(false);
     for (SpriteGlide &glide : glides) {
         glide.on = false;
@@ -95,6 +99,7 @@ void Finish() {
 
 void Reset() {
     Finish();
+    Blackout(false);
     sharp.fill(false);
 }
 
@@ -124,8 +129,12 @@ void Sample() {
     const double now = Now();
     for (std::size_t lane = 0; lane < held.size(); ++lane) {
         const bool down = ReadLane(lane);
-        if (down && !held[lane] && presses.size() < kPressLimit) {
-            presses.push_back({.lane = static_cast<int>(lane), .time = now});
+        if (down && !held[lane]) {
+            if (lane == kFnfReset) {
+                reset_pressed = ConfigGet().fnf_reset;
+            } else if (presses.size() < kPressLimit) {
+                presses.push_back({.lane = static_cast<int>(lane), .time = now});
+            }
         }
         held[lane] = down;
     }
@@ -152,6 +161,26 @@ std::optional<Press> TakePress() {
 }
 
 bool LaneHeld(int lane) { return lane >= 0 && lane < kFnfLanes && held[static_cast<std::size_t>(lane)]; }
+
+bool TakeReset() { return std::exchange(reset_pressed, false); }
+
+void Blackout(bool on) {
+    blackout = on;
+    if (on) {
+        mgSetBackGround(0.0f, 0.0f, 0.0f, 128.0f);
+    }
+}
+
+bool BlackedOut() { return blackout; }
+
+mgPortExtent ScreenEdges() {
+    // A script's sprite positions start 32 rows down the screen.
+    constexpr float kTop = 32.0f;
+    mgPortExtent    edges = mgPortVisibleUiExtent(gfx::kMainTarget);
+    edges.top -= kTop;
+    edges.bottom -= kTop;
+    return edges;
+}
 
 void Glide(int sprite, bool on) {
     if (sprite >= 0 && sprite < EVENT_SPRITE2_NUM) {

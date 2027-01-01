@@ -1485,7 +1485,8 @@ int FnfSharp(lua_State *lua) {
 
 /**
  *
- * fnfhost.settings: FNF SETTINGS' note offset in milliseconds, scroll speed multiplier and no fail.
+ * fnfhost.settings: FNF SETTINGS' note offset in milliseconds, scroll speed multiplier, no fail, downscroll, ghost
+ * tapping and whether the game's text font is the sharp one.
  *
  */
 int FnfSettings(lua_State *lua) {
@@ -1493,7 +1494,44 @@ int FnfSettings(lua_State *lua) {
     lua_pushinteger(lua, config.fnf_offset);
     lua_pushnumber(lua, config.fnf_scroll_speed);
     lua_pushboolean(lua, config.fnf_no_fail ? 1 : 0);
-    return 3;
+    lua_pushboolean(lua, config.fnf_downscroll ? 1 : 0);
+    lua_pushboolean(lua, config.fnf_ghost_tapping ? 1 : 0);
+    lua_pushboolean(lua, config.font_sharp ? 1 : 0);
+    return 6;
+}
+
+/**
+ *
+ * fnfhost.reset: whether the reset button was pressed since the last call.
+ *
+ */
+int FnfReset(lua_State *lua) {
+    lua_pushboolean(lua, dc2::fnf::TakeReset() ? 1 : 0);
+    return 1;
+}
+
+/**
+ *
+ * fnfhost.edges: the window's left, top, right and bottom, in the units of an event sprite's position.
+ *
+ */
+int FnfEdges(lua_State *lua) {
+    const mgPortExtent edges = dc2::fnf::ScreenEdges();
+    lua_pushnumber(lua, edges.left);
+    lua_pushnumber(lua, edges.top);
+    lua_pushnumber(lua, edges.right);
+    lua_pushnumber(lua, edges.bottom);
+    return 4;
+}
+
+/**
+ *
+ * fnfhost.blackout: leaves the characters and sprites alone on a black screen, or shows the map again.
+ *
+ */
+int FnfBlackout(lua_State *lua) {
+    dc2::fnf::Blackout(lua_toboolean(lua, 1) != 0);
+    return 0;
 }
 
 /**
@@ -1523,6 +1561,9 @@ void RegisterFnfHost(lua_State *lua) {
         {"settings", FnfSettings},
         {"sharp",    FnfSharp   },
         {"prompt",   FnfPrompt  },
+        {"reset",    FnfReset   },
+        {"edges",    FnfEdges   },
+        {"blackout", FnfBlackout},
     };
     lua_createtable(lua, 0, static_cast<int>(std::size(functions)) + 1);
     for (const auto &[name, function] : functions) {

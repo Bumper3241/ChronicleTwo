@@ -8,6 +8,7 @@
 
 #include "gfx/gfx.hpp"
 #include "platform/config.hpp"
+#include "render/renderer.hpp"
 
 class CEventSprite2;
 
@@ -48,7 +49,8 @@ void Pause(bool on);
 bool Listening();
 
 /**
- * Reads the lanes' keys and buttons, noting the time of each new press. Runs after every poll of the input devices.
+ * Reads the lanes' and reset button's keys and buttons, noting the time of each new lane press. Runs after every poll
+ * of the input devices.
  */
 void Sample();
 
@@ -79,6 +81,27 @@ std::optional<Press> TakePress();
  * Reports whether a lane's key or button is held.
  */
 bool LaneHeld(int lane);
+
+/**
+ * Reports whether the reset button was pressed since the last call, which it never is with its setting off.
+ */
+bool TakeReset();
+
+/**
+ * Leaves the characters and sprites alone on a black screen, without the map, its sky, fog and weather, or shows them
+ * again.
+ */
+void Blackout(bool on);
+
+/**
+ * Reports whether the map and everything around it is hidden.
+ */
+bool BlackedOut();
+
+/**
+ * Returns the edges of the window in the units of an event sprite's position in a script, which grow with a wide window.
+ */
+mgPortExtent ScreenEdges();
 
 /**
  * Makes display frames slide an event sprite between ticks, starting afresh where it is drawn next, or stops it.

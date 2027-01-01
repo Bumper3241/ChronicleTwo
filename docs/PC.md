@@ -824,8 +824,11 @@ Writes are atomic: the file is written as `config.json.tmp` and renamed over `co
 | `fnf.offset` | integer | 65 | -500 to 500 | milliseconds by which an FNF song's notes come later than its chart |
 | `fnf.scroll_speed` | number | 1 | 0.25 to 4 | multiplies each FNF song's own scroll speed |
 | `fnf.no_fail` | bool | false | | an FNF song goes on once the health bar is empty |
-| `fnf.keys` | object | D F J K and the arrows | `left`, `down`, `up`, `right` | keys of each FNF lane, apart from `input.bindings`; FNF SETTINGS on the Options screen (Triangle) rebinds them while the `fnf` datapack is enabled |
-| `fnf.buttons` | object | d-pad and face buttons | `left`, `down`, `up`, `right` | controller buttons of each FNF lane |
+| `fnf.downscroll` | bool | false | | notes fall to the bottom of the screen instead of rising to the top, and the health bar moves up |
+| `fnf.ghost_tapping` | bool | true | | pressing a lane with no note to hit costs nothing; off makes it a miss |
+| `fnf.reset` | bool | true | | the reset button gives an FNF song up |
+| `fnf.keys` | object | D F J K and the arrows, R | `left`, `down`, `up`, `right`, `reset` | keys of each FNF lane and of the reset button, apart from `input.bindings`; FNF SETTINGS on the Options screen (Triangle) rebinds them while the `fnf` datapack is enabled |
+| `fnf.buttons` | object | d-pad and face buttons | `left`, `down`, `up`, `right`, `reset` | controller buttons of each FNF lane and of the reset button, which has none at first |
 
 Opening PC SETTINGS does not write `config.json`. `ConfigChange` stores changed
 settings and merges only those edits into the current file, preserving unknown
@@ -2019,6 +2022,9 @@ paints it. Push START is a 13-texel cap, lit grey (217) with a texel's outline c
 well, centred where the painted lines are on the atlas's row 37. The draw's colour tints all of it, so the buttons' dark
 shadow pass, the greyed locked buttons and the fades look as they did. The original text font keeps the
 paintings.
+
+The extras menu's FNF Freeplay button has no painting, so `DrawTitleButton` letters it with either font. With the
+original one it is rendered at a pixel a texel and stretched, as soft as the paintings beside it.
 
 The lettering itself (`dc2::text::DrawLettering`, `port/src/text/lettering.cpp`) is shared with the pause menu's: UTF-8 text in a
 typeface and style (fill, rim, shadow), rendered at the target's resolution into one cached image and laid on

@@ -103,7 +103,7 @@ void DrawPlate(mgCDrawPrim &prim, float x, float y, int cell_x, int cell_y) {
 }
 
 bool DrawButton(mgCDrawPrim &prim, float x, float y, const TitleLabel &label, std::string_view text, int blank_x,
-                int blank_y, float em_x) {
+                int blank_y, float em_x, bool painted = false) {
     if (text.empty() || !dc2::font::FaceOf(dc2::font::Typeface::Title)) {
         return false;
     }
@@ -111,7 +111,7 @@ bool DrawButton(mgCDrawPrim &prim, float x, float y, const TitleLabel &label, st
     const float cell_y = y + static_cast<float>(label.plate_dy - 1);
     DrawPlate(prim, x, cell_y, blank_x, blank_y);
     DrawLettering(prim, kButton, text, x + kCellW / 2.0f - 0.5f, cell_y + 1.0f + kBaseline,
-                  Fitted(text, em_x, kWidest), kEm, 1.0f, 1.0f, LetteringAlign::InkCentre);
+                  Fitted(text, em_x, kWidest), kEm, 1.0f, 1.0f, LetteringAlign::InkCentre, painted);
     return true;
 }
 
@@ -152,7 +152,8 @@ std::span<const TitleLabel> TitleMenuLabels() { return kMenu; }
 std::span<const TitleLabel> TitlePushStartLabels() { return kPushStart; }
 
 bool DrawTitleButton(mgCDrawPrim &prim, float x, float y, std::string_view text) {
-    return DrawButton(prim, x, y, kMenu[4], text, kMenu[4].x, kMenu[4].y + kMenu[4].plate_dy - 1, kEm);
+    return DrawButton(prim, x, y, kMenu[4], text, kMenu[4].x, kMenu[4].y + kMenu[4].plate_dy - 1, kEm,
+                      !ConfigGet().font_sharp);
 }
 
 bool DrawTitleLettering(mgCDrawPrim &prim, float x, float y, mgRect<int> cell) {

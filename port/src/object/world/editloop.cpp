@@ -28,6 +28,7 @@
 #include "event.hpp"
 #include "event_func.hpp"
 #include "eventedit.hpp"
+#include "fnf.hpp"
 #include "gamepad.hpp"
 #include "helpmes.hpp"
 #include "log/game_output.hpp"
@@ -2750,7 +2751,9 @@ int EditDrawCore() {
     }
 
     tex_manager = &mgTexManager;
-    map_draw = EdEventInfo.map_draw;
+    // An FNF game over leaves its singer alone in the dark.
+    const bool blackout = dc2::fnf::BlackedOut();
+    map_draw = blackout ? 0 : EdEventInfo.map_draw;
     map_count = MainScene->GetActiveMap(maps, 8);
     mgSetPkTextureRepeat(0);
     MainScene->GetCamera(MainScene->active_camera);
@@ -2768,7 +2771,10 @@ int EditDrawCore() {
         MainScene->FixCameraPartsOnOff(camera_pos);
     }
 
-    MainScene->DrawSky(-1);
+    if (!blackout) {
+        MainScene->DrawSky(-1);
+    }
+
     map = MainScene->GetMap(MainScene->active_map);
     edit_map = nullptr;
 
@@ -2909,7 +2915,7 @@ int EditDrawCore() {
 
     EdEventFirstDraw();
 
-    if (TreasureBox != nullptr) {
+    if (TreasureBox != nullptr && !blackout) {
         map = MainScene->GetMap(MainScene->active_map);
 
         if (map != nullptr) {
@@ -2951,9 +2957,11 @@ int EditDrawCore() {
         }
     }
 
-    MainScene->DrawEffectScript(-1);
+    if (!blackout) {
+        MainScene->DrawEffectScript(-1);
+    }
 
-    if (InInterior() == 0) {
+    if (InInterior() == 0 && !blackout) {
         DrawFirePowder(MainScene);
         DrawGeyserEffect(MainScene);
     }
@@ -3015,7 +3023,7 @@ int EditDrawCore() {
     EdEventDraw();
     mgSetPkTextureRepeat(0);
 
-    if (InInterior() == 0) {
+    if (InInterior() == 0 && !blackout) {
         MainScene->DrawLensFlare(0x9D, "f_work", "f_work2");
     }
 

@@ -637,11 +637,29 @@ TEST(PcOptions, LaneBindingsSwapAndLeaveTheGamesOwnBindingsAlone) {
     EXPECT_TRUE(config.key_bindings.empty());
     EXPECT_TRUE(config.pad_bindings.empty());
     EXPECT_EQ(ConfigParse(ConfigSerialize(config)), config);
-    for (int lane = 0; lane < kFnfLanes; ++lane) {
+    for (int lane = 0; lane < kFnfInputs; ++lane) {
         options::ResetLaneBinding(config, lane, false);
         options::ResetLaneBinding(config, lane, true);
     }
     EXPECT_EQ(config, Config{});
+}
+
+TEST(PcOptions, TheFnfResetButtonNeverTakesANoteKeyByItself) {
+    Config config;
+    EXPECT_EQ(config.fnf_keys[kFnfReset], std::vector<std::string>{"R"});
+    EXPECT_TRUE(config.fnf_buttons[kFnfReset].empty());
+    // A lane given its key leaves it unbound, rather than with the lane's old keys.
+    EXPECT_TRUE(options::SetLaneBinding(config, 0, false, "R"));
+    EXPECT_TRUE(config.fnf_keys[kFnfReset].empty());
+    EXPECT_EQ(ConfigParse(ConfigSerialize(config)), config);
+    // A lane keeps its other key when the reset button takes one.
+    EXPECT_TRUE(options::SetLaneBinding(config, kFnfReset, false, "J"));
+    EXPECT_EQ(config.fnf_keys[2], std::vector<std::string>{"Up"});
+    EXPECT_TRUE(options::SetLaneBinding(config, kFnfReset, true, "back"));
+    EXPECT_EQ(config.fnf_buttons[kFnfReset], std::vector<std::string>{"back"});
+    // Settings saved before there was a reset button.
+    EXPECT_EQ(ConfigParse(R"({"fnf": {"keys": {"left": ["A"]}}})").fnf_keys[kFnfReset], std::vector<std::string>{"R"});
+    EXPECT_TRUE(ConfigParse(R"({"fnf": {"keys": {"up": ["R"]}}})").fnf_keys[kFnfReset].empty());
 }
 
 TEST(PcOptions, FnfEntryOnlyShowsWithItsDatapackAndHasItsOwnTabs) {

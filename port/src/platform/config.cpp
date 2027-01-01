@@ -201,28 +201,34 @@ bool ApplyBindings(std::vector<ConfigKeyBinding> &destination, const Json &bindi
     return true;
 }
 
-constexpr const char *kFnfLaneNames[kFnfLanes] = {"left", "down", "up", "right"};
+constexpr const char *kFnfInputNames[kFnfInputs] = {"left", "down", "up", "right", "reset"};
 
-// The lanes an object names; the others keep what they have.
-bool ReadLanes(const Json &value, std::array<std::vector<std::string>, kFnfLanes> &out) {
+// The lanes and reset button an object names; the others keep what they have.
+bool ReadLanes(const Json &value, std::array<std::vector<std::string>, kFnfInputs> &out) {
     if (!value.is_object()) {
         return false;
     }
     auto lanes = out;
     for (std::size_t lane = 0; lane < lanes.size(); ++lane) {
-        const auto found = value.find(kFnfLaneNames[lane]);
+        const auto found = value.find(kFnfInputNames[lane]);
         if (found != value.end() && !ReadList(*found, lanes[lane])) {
             return false;
+        }
+    }
+    // Settings from before the reset button may have its key on a lane, which keeps it.
+    if (!value.contains(kFnfInputNames[kFnfReset])) {
+        for (std::size_t lane = 0; lane < kFnfLanes; ++lane) {
+            std::erase_if(lanes[kFnfReset], [&](const std::string &name) { return std::ranges::find(lanes[lane], name) != lanes[lane].end(); });
         }
     }
     out = std::move(lanes);
     return true;
 }
 
-Json LanesJson(const std::array<std::vector<std::string>, kFnfLanes> &lanes) {
+Json LanesJson(const std::array<std::vector<std::string>, kFnfInputs> &lanes) {
     Json json = Json::object();
     for (std::size_t lane = 0; lane < lanes.size(); ++lane) {
-        json[kFnfLaneNames[lane]] = lanes[lane];
+        json[kFnfInputNames[lane]] = lanes[lane];
     }
     return json;
 }
@@ -478,6 +484,15 @@ bool Apply(Config &config, std::string_view name, const Json &value) {
     if (name == "fnf.no_fail") {
         return ReadBool(value, config.fnf_no_fail);
     }
+    if (name == "fnf.downscroll") {
+        return ReadBool(value, config.fnf_downscroll);
+    }
+    if (name == "fnf.ghost_tapping") {
+        return ReadBool(value, config.fnf_ghost_tapping);
+    }
+    if (name == "fnf.reset") {
+        return ReadBool(value, config.fnf_reset);
+    }
     if (name == "fnf.keys") {
         return ReadLanes(value, config.fnf_keys);
     }
@@ -670,6 +685,9 @@ std::string ConfigSerialize(const Config &config) {
     root["fnf"]["offset"] = config.fnf_offset;
     root["fnf"]["scroll_speed"] = Shortest(config.fnf_scroll_speed);
     root["fnf"]["no_fail"] = config.fnf_no_fail;
+    root["fnf"]["downscroll"] = config.fnf_downscroll;
+    root["fnf"]["ghost_tapping"] = config.fnf_ghost_tapping;
+    root["fnf"]["reset"] = config.fnf_reset;
     root["fnf"]["keys"] = LanesJson(config.fnf_keys);
     root["fnf"]["buttons"] = LanesJson(config.fnf_buttons);
     Json log_categories = Json::object();

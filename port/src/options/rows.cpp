@@ -418,13 +418,13 @@ std::vector<Page> MakePages() {
     return pages;
 }
 
-constexpr const char *kLaneLabels[kFnfLanes] = {"Left note", "Down note", "Up note", "Right note"};
+constexpr const char *kLaneLabels[kFnfInputs] = {"Left note", "Down note", "Up note", "Right note", "Reset button"};
 
-std::array<std::vector<std::string>, kFnfLanes> &Lanes(Config &config, bool pad) { return pad ? config.fnf_buttons : config.fnf_keys; }
+std::array<std::vector<std::string>, kFnfInputs> &Lanes(Config &config, bool pad) { return pad ? config.fnf_buttons : config.fnf_keys; }
 
 std::vector<Row> LaneRows(bool pad) {
     std::vector<Row> rows;
-    for (int lane = 0; lane < kFnfLanes; ++lane) {
+    for (int lane = 0; lane < kFnfInputs; ++lane) {
         const auto value = [lane, pad](const Config &config) {
             std::string text;
             for (const std::string &source : (pad ? config.fnf_buttons : config.fnf_keys)[lane]) {
@@ -449,6 +449,9 @@ std::vector<Page> MakeFnfPages() {
         {.name = "Play",     .rows = {
                              NoteOffset(),
                              Number<&Config::fnf_scroll_speed>("fnf.scroll_speed", "Scroll speed", "How fast notes move, over each song's own speed.\nIt does not change the song or the timing.", {.5, .55, .6, .65, .7, .75, .8, .85, .9, .95, 1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.4, 1.5, 1.75, 2}, 100, "%"),
+                             Choice<&Config::fnf_downscroll>("fnf.downscroll", "Downscroll", "On brings the notes down from the top of the screen,\nas in Guitar Hero, and puts the health bar up there.", {"Off", "On"}),
+                             Choice<&Config::fnf_ghost_tapping>("fnf.ghost_tapping", "Ghost tapping", "On lets you press note keys with nothing there.\nOff makes that a miss, which costs health.", {"Off", "On"}),
+                             Choice<&Config::fnf_reset>("fnf.reset", "Reset button", "On lets the reset button give up a song at once.\nIts key is on the Keyboard and Gamepad tabs.", {"Off", "On"}),
                              Choice<&Config::fnf_no_fail>("fnf.no_fail", "No fail", "On lets a song go on once your health runs out.", {"Off", "On"}),
                          }  },
         {.name = "Keyboard", .rows = LaneRows(false)},
@@ -464,7 +467,7 @@ std::span<const Page> FnfPages() {
 }
 
 bool SetLaneBinding(Config &config, int lane, bool pad, std::string_view source) {
-    if (lane < 0 || lane >= kFnfLanes) {
+    if (lane < 0 || lane >= kFnfInputs) {
         return false;
     }
     const bool mouse = source.size() == 6 && source.starts_with("Mouse") && source[5] >= '1' && source[5] <= '5';
@@ -474,8 +477,8 @@ bool SetLaneBinding(Config &config, int lane, bool pad, std::string_view source)
     auto                          &lanes = Lanes(config, pad);
     const std::vector<std::string> names{std::string(source)};
     const auto                     previous = std::exchange(lanes[lane], names);
-    for (int other = 0; other < kFnfLanes; ++other) {
-        if (other != lane && std::erase(lanes[other], names.front()) != 0 && lanes[other].empty()) {
+    for (int other = 0; other < kFnfInputs; ++other) {
+        if (other != lane && std::erase(lanes[other], names.front()) != 0 && lanes[other].empty() && other != kFnfReset) {
             std::ranges::copy_if(previous, std::back_inserter(lanes[other]), [&](const std::string &name) { return name != names.front(); });
         }
     }
@@ -483,14 +486,14 @@ bool SetLaneBinding(Config &config, int lane, bool pad, std::string_view source)
 }
 
 void ResetLaneBinding(Config &config, int lane, bool pad) {
-    if (lane < 0 || lane >= kFnfLanes) {
+    if (lane < 0 || lane >= kFnfInputs) {
         return;
     }
     Config      defaults;
     auto       &lanes = Lanes(config, pad);
     const auto &original = Lanes(defaults, pad);
     lanes[lane] = original[lane];
-    for (int other = 0; other < kFnfLanes; ++other) {
+    for (int other = 0; other < kFnfInputs; ++other) {
         if (other != lane && std::ranges::any_of(original[lane], [&](const std::string &name) { return std::ranges::find(lanes[other], name) != lanes[other].end(); })) {
             lanes[other] = original[other];
         }

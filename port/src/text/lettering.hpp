@@ -36,11 +36,12 @@ enum class LetteringAlign {
 
 /**
  *
- * Draws UTF-8 text in a style through a prim in its colour, rendered at the target's resolution on whole pixels.
+ * Draws UTF-8 text in a style through a prim in its colour, rendered at the target's resolution on whole pixels, or,
+ * painted, at one pixel a logical pixel and stretched, as the game's own paintings are.
  *
  */
 bool DrawLettering(mgCDrawPrim &prim, const LetteringStyle &style, std::string_view text, float x, float base_y,
-                   float em_x, float em_y, float texel_x, float texel_y, LetteringAlign align = LetteringAlign::Pen);
+                   float em_x, float em_y, float texel_x, float texel_y, LetteringAlign align = LetteringAlign::Pen, bool painted = false);
 
 /**
  *
