@@ -33,6 +33,11 @@ struct PresentStats {
     std::uint32_t last_draws = 0;
 };
 
+/**
+ * Returns how late display frames show ticks during an FNF song, as a fraction of a game frame; safe on any thread.
+ */
+float PresentSteadyLag();
+
 bool                   PresentMouseActive();
 void                   PresentSetSettings(const PresentSettings &settings);
 const PresentSettings &PresentGetSettings();

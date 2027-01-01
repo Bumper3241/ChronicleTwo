@@ -426,7 +426,9 @@ void CEventSprite2::Draw() {
             width /= 2.0f;
             height /= 2.0f;
 
-            if (rot_z != 0.0f) {
+            // Display frames only slide a sprite whose texture coordinates stay the same, and a rectangle's are adjusted to
+            // its place and size, so a sliding one is drawn by its corners.
+            if (rot_z != 0.0f || gfx::CurrentInterp2D().key != 0) {
                 float x0 = -width * cosf(rot_z) - -height * sinf(rot_z);
                 float y0 = -width * sinf(rot_z) + -height * cosf(rot_z);
                 float x1 = width * cosf(rot_z) - -height * sinf(rot_z);

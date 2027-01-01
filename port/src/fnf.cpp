@@ -147,8 +147,9 @@ double TickTime() {
 double GlideAhead() {
     const double frame = std::max(mgFrameRate, 1) * 1000.0 / ClockTickRate();
     // Display frames slide a sprite from its last place to its new one over the tick, so its place is where it is at the
-    // tick's end. Without them it stays put for the tick, and the middle is the closest.
-    return PresentGetSettings().interpolation ? frame : frame / 2;
+    // tick's end, and a little later as they show ticks late. Without them it stays put for the tick, and the middle is
+    // the closest.
+    return PresentGetSettings().interpolation ? frame * (1.0 + PresentSteadyLag()) : frame / 2;
 }
 
 std::optional<Press> TakePress() {

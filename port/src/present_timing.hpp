@@ -68,6 +68,78 @@ inline float PresentFrameAlpha(double elapsed_fields, double fractional_field, i
     return static_cast<float>(std::clamp(alpha, 0.0, std::nextafter(1.0, 0.0)));
 }
 
+/**
+ * Chooses evenly spaced moments for display frames, for steady motion such as scrolling notes.
+ *
+ * A render starts a little after the display's refresh, by an amount that varies, and a tick is published a little after
+ * it begins, so that alpha from the wall clock steps unevenly and stops at 1 before each new tick. This follows the
+ * display's rhythm instead, and shows every tick later by a lag just long enough that the next one is always ready.
+ */
+class SteadyAlpha {
+public:
+    using Clock = PresentPacer::Clock;
+
+    /**
+     * Returns the alpha of a display frame starting now, showing the game frame that began at frame_start.
+     */
+    [[nodiscard]] float Next(Clock::time_point now, Clock::time_point frame_start, Clock::duration frame_length) {
+        const double length = Seconds(frame_length);
+        if (!(length > 0.0)) {
+            return std::nextafter(1.0f, 0.0f);
+        }
+        if (started_) {
+            // How many refreshes went by, and how far this start is from where the rhythm puts it.
+            const double refreshes = std::max(1.0, std::round(Seconds(now - last_) / period_));
+            const auto   expected = smooth_ + Duration(refreshes * period_);
+            const double error = Seconds(now - expected);
+            if (std::abs(error) > 1.5 * period_) {
+                smooth_ = now;
+            } else {
+                smooth_ = expected + Duration(error * kFollow);
+                period_ = std::clamp(period_ + error * kFollowPeriod / refreshes, kShortest, kLongest);
+            }
+        } else {
+            smooth_ = now;
+        }
+        last_ = now;
+        const double elapsed = Seconds(smooth_ - frame_start) / length;
+        if (!started_) {
+            started_ = true;
+            lag_ = elapsed;
+        } else if (elapsed < lag_) {
+            lag_ += (elapsed - lag_) * kFollowLag;
+        } else if (elapsed > lag_ + 1.0) {
+            lag_ += (elapsed - lag_ - 1.0) * kFollowLag;
+        }
+        lag_ = std::clamp(lag_, 0.0, kMostLag);
+        return std::clamp(static_cast<float>(elapsed - lag_), 0.0f, std::nextafter(1.0f, 0.0f));
+    }
+
+    /**
+     * Returns how late ticks are shown, as a fraction of a game frame.
+     */
+    [[nodiscard]] double Lag() const { return lag_; }
+
+private:
+    static constexpr double kFollow = 0.08;
+    static constexpr double kFollowPeriod = 0.004;
+    static constexpr double kFollowLag = 0.5;
+    static constexpr double kMostLag = 0.9;
+    static constexpr double kShortest = 1.0 / 500.0;
+    static constexpr double kLongest = 1.0 / 20.0;
+
+    static double          Seconds(Clock::duration time) { return std::chrono::duration<double>(time).count(); }
+    static Clock::duration Duration(double seconds) {
+        return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(seconds));
+    }
+
+    bool              started_ = false;
+    Clock::time_point last_;   // When the last display frame really started.
+    Clock::time_point smooth_; // When the display's rhythm says it did.
+    double            period_ = 1.0 / 60.0;
+    double            lag_ = 0.0;
+};
+
 namespace dc2::presentation {
 
 /**

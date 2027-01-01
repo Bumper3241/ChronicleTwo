@@ -89,6 +89,7 @@ struct Published {
     float                                   look_pitch = 0.0f;
     bool                                    mouse_fixed = false;
     bool                                    mouse_pointer = false;
+    bool                                    steady = false; // Evenly spaced display frames, for an FNF song's notes.
     std::uint64_t                           serial = 0;
     std::uint64_t                           epoch = 0;
     EndpointPolicy                          endpoint_policy = EndpointPolicy::Replay;
@@ -107,6 +108,7 @@ struct TickPublication {
     std::uint64_t       epoch = 0;                /**< Settings epoch. */
     PresentSettings     settings;                 /**< Settings for the tick. */
     bool                interpolation = false;    /**< Whether display frames interpolate. */
+    bool                steady = false;           /**< Whether they are evenly spaced, for an FNF song's notes. */
     bool                endpoint_enabled = false; /**< Whether authored endpoints are on. */
     bool                endpoint_allowed = false; /**< Whether the tick's image may be an endpoint. */
     Clock::time_point   frame_start;              /**< Start of the game frame ending with the tick. */
@@ -772,6 +774,10 @@ private:
 
 IntermediateHold intermediate_hold;
 
+// Spaces an FNF song's display frames, on the render thread, and how late it shows ticks, for the game thread.
+SteadyAlpha        steady_alpha;
+std::atomic<float> steady_lag{0.0f};
+
 // The render thread's idle hook. It presents the newest published tick and returns how long it may sleep.
 std::chrono::steady_clock::duration PresentRenderIdle(void *) {
     Published frame;
@@ -797,6 +803,11 @@ std::chrono::steady_clock::duration PresentRenderIdle(void *) {
         return std::chrono::milliseconds(2);
     }
     SelectPublication(frame);
+    const bool steady = frame.steady && frame.endpoint_policy != EndpointPolicy::CanonicalAuthored;
+    if (!steady) {
+        steady_alpha = {};
+        steady_lag.store(0.0f);
+    }
     if (frame.mouse_fixed || frame.mouse_pointer || frame.suppressed_2d_key != 0) {
         TraceScheduleGuard(frame, ScheduleEvent::Idle, ScheduleReason::MouseOverride, true, {}, true);
         frame.endpoint_policy = EndpointPolicy::Replay;
@@ -867,7 +878,9 @@ std::chrono::steady_clock::duration PresentRenderIdle(void *) {
     }
 
     const Clock::time_point now = Clock::now();
-    const Clock::time_point frame_end = frame.frame_start + frame.frame_length;
+    // Steady display frames show a tick for a little longer, until the next is ready.
+    const auto              shown_late = std::chrono::duration_cast<Clock::duration>(frame.frame_length * (steady ? steady_alpha.Lag() : 0.0));
+    const Clock::time_point frame_end = frame.frame_start + frame.frame_length + shown_late;
     const auto              decision = render_pacer.Next(now, frame_end, frame.settings.max_fps);
 
     if (decision.action == PresentPacer::Action::Wait) {
@@ -887,7 +900,10 @@ std::chrono::steady_clock::duration PresentRenderIdle(void *) {
         return std::chrono::milliseconds(1);
     }
 
-    const float alpha = PublishedAlpha(frame, now);
+    const float alpha = steady ? steady_alpha.Next(now, frame.frame_start, frame.frame_length) : PublishedAlpha(frame, now);
+    if (steady) {
+        steady_lag.store(static_cast<float>(steady_alpha.Lag()));
+    }
     if (!render_pacer.Present([&] { return RenderPublished(frame, alpha); }, Clock::now)) {
         return std::chrono::milliseconds(1);
     }
@@ -1264,6 +1280,7 @@ TickPublication PrepareTick(int start, int frames, bool canonical_endpoint_allow
     tick.epoch = settings_epoch.load();
     tick.settings = settings;
     tick.interpolation = InterpolateFrame(frames);
+    tick.steady = tick.interpolation && dc2::fnf::Listening() && !ClockUnbounded();
     tick.endpoint_allowed = canonical_endpoint_allowed;
     tick.frames = frames;
     return tick;
@@ -1311,6 +1328,7 @@ void Publish(TickPublication tick, const std::optional<gfx::CanonicalImageToken>
         published.look_pitch = tick.pitch;
         published.mouse_fixed = tick.fixed;
         published.mouse_pointer = tick.pointer;
+        published.steady = tick.steady;
         ++published.serial;
         trace = ScheduleObservation(published, ScheduleEvent::Publish, ScheduleReason::Published);
     }
@@ -1356,6 +1374,8 @@ void PresentTickEnd() {
     PresentCanonicalFrame();
     tick_shown = true;
 }
+
+float PresentSteadyLag() { return steady_lag.load(); }
 
 std::string PresentFpsText() {
     char piece[64];

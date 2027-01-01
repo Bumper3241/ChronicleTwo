@@ -619,3 +619,38 @@ TEST(PresentTiming, ReadyEndpointPreflightAloneCannotAdvanceAFailedPresentation)
     EXPECT_TRUE(pair.PendingEndpoint());
     EXPECT_EQ(pair.NextIdle(now + 1ms, origin + 33ms, 60, pacer, true).action, Pair::Action::Endpoint);
 }
+
+// Display frames of a 60 Hz screen that each start a little after a refresh, and ticks published a little after they begin.
+TEST(SteadyAlpha, MovesEvenlyHoweverTheDisplayAndTheTicksLieToEachOther) {
+    for (const double refresh : {1000.0 / 60.0, 1000.0 / 59.95, 1000.0 / 90.0}) {
+        for (const double phase : {0.0, 3.0, 8.0, 14.0}) {
+            constexpr double kTick = 1000.0 / 30.0;
+            const auto       at = [](double ms) { return origin + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(ms)); };
+            const auto       length = at(kTick) - origin;
+            SteadyAlpha      steady;
+            double           place = 0;
+            double           uneven = 0;
+            for (int frame = 1; frame < 1500; ++frame) {
+                const double now = phase + frame * refresh + (frame * 7 % 5) * 0.4;
+                const double tick = std::floor((now - 4.0 - frame * 3 % 4) / kTick);
+                const double before = place;
+                place = tick * kTick + steady.Next(at(now), at(tick * kTick), length) * kTick;
+                if (frame > 300) {
+                    uneven += std::abs(place - before - refresh);
+                }
+            }
+            EXPECT_LT(uneven / 1200, 0.25) << refresh << " " << phase;
+            EXPECT_LT(steady.Lag(), 0.75);
+        }
+    }
+}
+
+TEST(SteadyAlpha, TakesUpAgainAfterAStall) {
+    SteadyAlpha steady;
+    EXPECT_GE(steady.Next(origin, origin, 33ms), 0.0f);
+    EXPECT_LT(steady.Next(origin + 5s, origin + 5s, 33ms), 1.0f);
+    EXPECT_GE(steady.Next(origin + 5s + 16ms, origin + 5s, 33ms), 0.0f);
+    EXPECT_LT(steady.Next(origin + 6s, origin, 33ms), 1.0f);
+    EXPECT_LE(steady.Lag(), 0.9);
+    EXPECT_LT(steady.Next(origin + 7s, origin + 7s, 0ms), 1.0f);
+}
