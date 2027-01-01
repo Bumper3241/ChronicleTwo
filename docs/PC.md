@@ -830,11 +830,14 @@ Writes are atomic: the file is written as `config.json.tmp` and renamed over `co
 | `fnf.keys` | object | D F J K and the arrows, R | `left`, `down`, `up`, `right`, `reset` | keys of each FNF lane and of the reset button, apart from `input.bindings`; FNF SETTINGS on the Options screen (Triangle) rebinds them while the `fnf` datapack is enabled |
 | `fnf.buttons` | object | d-pad and face buttons | `left`, `down`, `up`, `right`, `reset` | controller buttons of each FNF lane and of the reset button, which has none at first |
 
-The `fnf` datapack's Scene Editor is a script, made with the global `fnfui` table (`port/src/fnf_editor.cpp`): a mouse
+The `fnf` datapack's FNF Debug is a script, made with the global `fnfui` table (`port/src/fnf_editor.cpp`): a mouse
 pointer, typing, boxes and text above the event's sprites, a character's motions and bones, a line against the map's
 collision, and recordings that play from any point. While it is open, Start does not pause. It keeps its files in `fnf/`
 beside the data and datapacks folders, one JSON file for each song's scene in `fnf/scenes/`, and runs its own script on any
-town or interior map for one visit in place of the map's own.
+town or interior map for one visit in place of the map's own. The song list offers it while `game.debug_mode`
+is on. Songs can also give the picture a look (`port/src/fnf_screen.cpp`), such as a television's glass: a copy of the scene is
+drawn bent and with its colours apart under the sprites, and the sprites are bent as they are drawn, so they still slide
+between ticks.
 
 Opening PC SETTINGS does not write `config.json`. `ConfigChange` stores changed
 settings and merges only those edits into the current file, preserving unknown

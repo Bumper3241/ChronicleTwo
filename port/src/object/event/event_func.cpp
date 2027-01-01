@@ -37,6 +37,7 @@
 #include "eventsprite.hpp"
 #include "fnf.hpp"
 #include "fnf_editor.hpp"
+#include "fnf_screen.hpp"
 #include "gaiji.hpp"
 #include "gamedata.hpp"
 #include "gamepad.hpp"
@@ -3302,12 +3303,15 @@ void EdEventDraw() {
     esMother.Step();
     esMother.Draw();
 
+    dc2::fnf::screen::Draw(dc2::fnf::screen::Layer::Scene);
+
     for (sprite_no = 0; sprite_no < EVENT_SPRITE2_NUM; sprite_no++) {
         const gfx::Interp2DScope motion(dc2::fnf::SpriteMotion(sprite_no));
         EventSprite2[sprite_no].NormalDraw();
     }
 
     dc2::fnf::editor::Draw();
+    dc2::fnf::screen::Draw(dc2::fnf::screen::Layer::All);
     EventScreenEffect.Draw();
     DrawMenuDl(0x80);
     DrawDownLoadAnaunce();

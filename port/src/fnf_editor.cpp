@@ -21,6 +21,7 @@
 #include "audio/pcm.hpp"
 #include "audio/stream.hpp"
 #include "character.hpp"
+#include "drawwin.hpp"
 #include "event.hpp"
 #include "font.hpp"
 #include "gameutil.hpp"
@@ -30,6 +31,7 @@
 #include "mg_frame.hpp"
 #include "mg_texture.hpp"
 #include "mglib.hpp"
+#include "nd_meswin.hpp"
 #include "nlohmann/json.hpp"
 #include "platform/config.hpp"
 #include "platform/datapacks.hpp"
@@ -40,6 +42,7 @@
 #include "platform/window.hpp"
 #include "render/renderer.hpp"
 #include "scenesnd.hpp"
+#include "title.hpp"
 
 namespace dc2::fnf::editor {
 namespace {
@@ -56,7 +59,9 @@ struct Shape {
     enum class Kind {
         Box,
         Text,
-        Picture
+        Picture,
+        Image,
+        Frame
     };
 
     Kind                        kind = Kind::Box;
@@ -68,6 +73,7 @@ struct Shape {
     int                         size = 0;
     int                         block = 0;
     std::array<float, 4>        cut{};
+    gfx::TextureHandle          image = gfx::kNullTexture;
     std::string                 text; // A text's letters or a picture's texture.
 };
 
@@ -768,6 +774,95 @@ int UiLoudness(lua_State *lua) {
     return 1;
 }
 
+/**
+ *
+ * fnfui.debug: whether the developer menu is unlocked, which these editors go with.
+ *
+ */
+int UiDebug(lua_State *lua) {
+    lua_pushboolean(lua, ConfigGet().debug_mode || MasterDebugModeOn != 0 ? 1 : 0);
+    return 1;
+}
+
+/**
+ *
+ * fnfui.frame: one of the game's window borders around the place for what is in it, x, y, width and height. The small
+ * one suits a place under 60 rows.
+ *
+ */
+int UiFrame(lua_State *lua) {
+    Shape shape;
+    shape.kind = Shape::Kind::Frame;
+    shape.x = NumberOf(lua, 1);
+    shape.y = NumberOf(lua, 2);
+    shape.w = NumberOf(lua, 3);
+    shape.h = NumberOf(lua, 4);
+    shape.size = lua_toboolean(lua, 5); // Small.
+    shape.color = {128, 128, 128, ColorOf(lua, 6, 255)};
+    Add(std::move(shape));
+    return 0;
+}
+
+/**
+ * A PNG of a datapack, kept once it is read.
+ */
+struct Image {
+    gfx::TextureHandle texture = gfx::kNullTexture;
+    std::uint32_t      width = 0;
+    std::uint32_t      height = 0;
+};
+
+const Image &ImageOf(const std::string &name) {
+    static std::map<std::string, Image> images;
+    const auto [found, added] = images.try_emplace(name);
+    Image &image = found->second;
+    if (!added || !mgPortRendererReady()) {
+        return image;
+    }
+    std::vector<std::uint8_t> bytes;
+    std::vector<std::uint8_t> pixels;
+    std::string               error;
+    if (!datapacks::ReadFileBytes(std::filesystem::path(name), bytes) || !datapacks::DecodePng(bytes, image.width, image.height, pixels, error)) {
+        return image;
+    }
+    gfx::TextureDesc desc;
+    desc.width = image.width;
+    desc.height = image.height;
+    image.texture = gfx::CreateTexture(desc);
+    if (image.texture != gfx::kNullTexture) {
+        gfx::UpdateTextureNow(image.texture, 0, 0, 0, desc.width, desc.height, pixels.data());
+    }
+    return image;
+}
+
+/**
+ *
+ * fnfui.image: a PNG of a datapack, by its path, at x and y with a width and height, and its opacity. Returns the PNG's
+ * own width and height, or nothing when it cannot be read.
+ *
+ */
+int UiImage(lua_State *lua) {
+    const Image &image = ImageOf(luaL_checkstring(lua, 1));
+    if (image.texture == gfx::kNullTexture) {
+        return 0;
+    }
+    if (lua_gettop(lua) >= 5) {
+        Shape shape;
+        shape.kind = Shape::Kind::Image;
+        shape.image = image.texture;
+        shape.cut = {0.0f, 0.0f, static_cast<float>(image.width), static_cast<float>(image.height)};
+        shape.x = NumberOf(lua, 2);
+        shape.y = NumberOf(lua, 3);
+        shape.w = NumberOf(lua, 4);
+        shape.h = NumberOf(lua, 5);
+        shape.color = {128, 128, 128, ColorOf(lua, 6, 255)};
+        Add(std::move(shape));
+    }
+    lua_pushnumber(lua, image.width);
+    lua_pushnumber(lua, image.height);
+    return 2;
+}
+
 void Prepare(mgCDrawPrim &prim, mgCTexture *texture) {
     prim.Initialize(nullptr, nullptr);
     prim.DepthTestEnable(1);
@@ -781,14 +876,126 @@ void Prepare(mgCDrawPrim &prim, mgCTexture *texture) {
     prim.Coord(0);
 }
 
+// As two triangles: a plain rectangle that reaches the edge of the 4:3 frame is carried on to the window's.
+void DrawCorners(mgCDrawPrim &prim, const Shape &shape, bool textured) {
+    const float u[2] = {shape.cut[0], shape.cut[0] + shape.cut[2]};
+    const float v[2] = {shape.cut[1], shape.cut[1] + shape.cut[3]};
+    const float x[2] = {shape.x, shape.x + shape.w};
+    const float y[2] = {shape.y, shape.y + shape.h};
+    for (const auto &[right, low] : {
+             std::pair{0, 0},
+             std::pair{1, 0},
+             std::pair{0, 1},
+             std::pair{0, 1},
+             std::pair{1, 0},
+             std::pair{1, 1}
+    }) {
+        if (textured) {
+            prim.TextureCrd(static_cast<int>(u[right]), static_cast<int>(v[low]));
+        }
+        prim.Vertex(x[right], y[low], 0.0f);
+    }
+}
+
 void DrawBox(float x, float y, float w, float h, const std::array<std::uint8_t, 4> &color) {
     mgCDrawPrim prim;
     Prepare(prim, nullptr);
-    prim.Begin(MG_PRIM_SPRITE);
+    prim.Begin(MG_PRIM_TRIANGLE);
     prim.Color(color[0], color[1], color[2], color[3]);
-    prim.Vertex(x, y, 0.0f);
-    prim.Vertex(x + w, y + h, 0.0f);
+    DrawCorners(prim, {.x = x, .y = y, .w = w, .h = h}, false);
     prim.End();
+}
+
+void DrawImage(const Shape &shape) {
+    gfx::DrawState state = mgPortDrawState();
+    state.blend = true;
+    state.alpha = gfx::GsBlend{.a = 0, .b = 1, .c = 0, .d = 1, .fix = 0x80};
+    state.depth_test = gfx::DepthTest::Always;
+    state.depth_write = false;
+    state.alpha_test = false;
+    state.fog = false;
+    state.stencil_test = false;
+    state.scissor = false;
+    state.cull = gfx::CullMode::None;
+    gfx::TextureBinding binding;
+    binding.texture = shape.image;
+    std::array<gfx::Vertex2D, 6> corners{};
+    std::size_t                  at = 0;
+    for (const auto &[right, low] : {
+             std::pair{0.0f, 0.0f},
+             std::pair{1.0f, 0.0f},
+             std::pair{0.0f, 1.0f},
+             std::pair{0.0f, 1.0f},
+             std::pair{1.0f, 0.0f},
+             std::pair{1.0f, 1.0f}
+    }) {
+        gfx::Vertex2D &corner = corners[at++];
+        corner.x = shape.x + shape.w * right;
+        corner.y = shape.y + shape.h * low;
+        corner.u = shape.cut[2] * right;
+        corner.v = shape.cut[3] * low;
+        std::ranges::copy(shape.color, corner.color);
+    }
+    mgPortDraw2D(gfx::Primitive::Triangles, corners, binding, state);
+}
+
+// The border of the game's own windows, in nine pieces of which the middle stays free. Its opening is where the contents
+// are, so the border itself lies outside them.
+void DrawFrame(const Shape &shape) {
+    struct Cut {
+        int x;
+        int y;
+        int w;
+        int h;
+    };
+
+    const auto part = [](VersatileWinPart which) { return Cut{.x = data[which][0], .y = data[which][1], .w = data[which][2], .h = data[which][3]}; };
+    // A small one is that of the windows that float over a list.
+    const bool               small = shape.size != 0;
+    const std::array<Cut, 8> cuts = small ? std::array<Cut, 8>{
+                                                Cut{0x70, 0,    7,    9   },
+                                                Cut{0x77, 0,    0x22, 9   },
+                                                Cut{0x99, 0,    7,    9   },
+                                                Cut{0x70, 9,    7,    0x1E},
+                                                Cut{0x99, 9,    7,    0x1E},
+                                                Cut{0x70, 0x27, 7,    9   },
+                                                Cut{0x77, 0x27, 0x22, 9   },
+                                                Cut{0x99, 0x27, 7,    9   }
+    }
+                                          : std::array<Cut, 8>{part(VWIN_TOP4_L), part(VWIN_TOP4_C), part(VWIN_TOP4_R), part(VWIN_SIDE_L), part(VWIN_SIDE_R), part(VWIN_BOTTOM_L), part(VWIN_BOTTOM_C), part(VWIN_BOTTOM_R)};
+    const int                out_x = small ? 3 : 13;
+    const int                out_top = small ? 4 : 12;
+    const int                out_low = small ? 4 : 10;
+    const int                side = small ? 7 : 0x17;
+    const int                end = small ? 9 : 0x19;
+    const int                left = static_cast<int>(std::lround(shape.x)) - out_x;
+    const int                top = static_cast<int>(std::lround(shape.y)) - out_top;
+    const int                width = std::max(static_cast<int>(std::lround(shape.w)) + 2 * out_x - (small ? 0 : 2), 2 * side);
+    const int                height = std::max(static_cast<int>(std::lround(shape.h)) + out_top + out_low, 2 * end);
+
+    for (const bool shadow : {true, false}) {
+        RGBAQ_TYPE color{};
+        color.r = color.g = color.b = shadow ? 0 : 0x80;
+        color.a = static_cast<unsigned char>(shadow ? shape.color[3] / 2 : shape.color[3]);
+        const int   x = left + (shadow ? 4 : 0);
+        const int   y = top + (shadow ? 4 : 0);
+        mgCDrawPrim prim;
+        MySetPrim(&prim, 1, 0); // Plain sprites.
+        const auto piece = [&](const Cut &cut, int px, int py, int pw, int ph) {
+            char name[] = "gaiji";
+            if (pw > 0 && ph > 0) {
+                _set2DSprite(name, &prim, mgRect<int>(px, py, pw, ph), mgRect<int>(cut.x, cut.y, cut.w, cut.h), &color);
+            }
+        };
+        piece(cuts[0], x, y, side, end);
+        piece(cuts[1], x + side, y, width - 2 * side, end);
+        piece(cuts[2], x + width - side, y, side, end);
+        piece(cuts[3], x, y + end, side, height - 2 * end);
+        piece(cuts[4], x + width - side, y + end, side, height - 2 * end);
+        piece(cuts[5], x, y + height - end, side, end);
+        piece(cuts[6], x + side, y + height - end, width - 2 * side, end);
+        piece(cuts[7], x + width - side, y + height - end, side, end);
+    }
 }
 
 void DrawPicture(const Shape &shape) {
@@ -800,13 +1007,10 @@ void DrawPicture(const Shape &shape) {
     }
     mgCDrawPrim prim;
     Prepare(prim, texture);
-    prim.Begin(MG_PRIM_SPRITE);
+    prim.Begin(MG_PRIM_TRIANGLE);
     prim.Texture(texture);
     prim.Color(shape.color[0], shape.color[1], shape.color[2], shape.color[3]);
-    prim.TextureCrd(static_cast<int>(shape.cut[0]), static_cast<int>(shape.cut[1]));
-    prim.Vertex(shape.x, shape.y, 0.0f);
-    prim.TextureCrd(static_cast<int>(shape.cut[0] + shape.cut[2]), static_cast<int>(shape.cut[1] + shape.cut[3]));
-    prim.Vertex(shape.x + shape.w, shape.y + shape.h, 0.0f);
+    DrawCorners(prim, shape, true);
     prim.End();
 }
 
@@ -823,7 +1027,7 @@ void DrawPointer() {
     constexpr int kRows = 11;
     for (const auto &[inset, color] : {
              std::pair{0.0f, std::array<std::uint8_t, 4>{0, 0, 0, 128}      },
-             std::pair{1.0f, std::array<std::uint8_t, 4>{128, 128, 128, 128}}
+             std::pair{1.0f, std::array<std::uint8_t, 4>{255, 255, 255, 128}}
     }) {
         for (int row = 0; row < kRows; ++row) {
             const float width = (static_cast<float>(row) + 1.0f) * 0.75f - 1.6f * inset;
@@ -849,6 +1053,12 @@ void Draw() {
                 break;
             case Shape::Kind::Picture:
                 DrawPicture(shape);
+                break;
+            case Shape::Kind::Image:
+                DrawImage(shape);
+                break;
+            case Shape::Kind::Frame:
+                DrawFrame(shape);
                 break;
         }
     }
@@ -910,6 +1120,9 @@ void Register(lua_State *lua) {
         {"text",     UiText    },
         {"width",    UiWidth   },
         {"picture",  UiPicture },
+        {"image",    UiImage   },
+        {"frame",    UiFrame   },
+        {"debug",    UiDebug   },
         {"project",  UiProject },
         {"hit",      UiHit     },
         {"maps",     UiMaps    },

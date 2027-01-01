@@ -39,6 +39,7 @@
 #include "event_func.hpp"
 #include "fnf.hpp"
 #include "fnf_editor.hpp"
+#include "fnf_screen.hpp"
 #include "log/game_output.hpp"
 #include "log/log.hpp"
 #include "luau_bindings.hpp"
@@ -1537,6 +1538,62 @@ int FnfBlackout(lua_State *lua) {
 
 /**
  *
+ * fnfhost.opacity: how solid a character is, from 0 for hidden to 1. Setting it again changes it at once.
+ *
+ */
+int FnfOpacity(lua_State *lua) {
+    dc2::fnf::SetCharacterOpacity(static_cast<int>(luaL_checkinteger(lua, 1)), luaL_checknumber(lua, 2));
+    return 0;
+}
+
+/**
+ *
+ * fnfhost.hud: how solid every event sprite is, from 0 to 1.
+ *
+ */
+int FnfHud(lua_State *lua) {
+    dc2::fnf::SetHudOpacity(static_cast<float>(luaL_checknumber(lua, 1)));
+    return 0;
+}
+
+/**
+ *
+ * fnfhost.look: gives "scene" (what is under the sprites) or "all" a look from a table of its parts, or takes it away.
+ *
+ */
+int FnfLook(lua_State *lua) {
+    using namespace dc2::fnf::screen;
+    const std::string_view layer = luaL_checkstring(lua, 1);
+    std::optional<Look>    look;
+    if (lua_istable(lua, 2)) {
+        look.emplace();
+        constexpr std::pair<const char *, float Look::*> parts[] = {
+            {"curve",     &Look::curve    },
+            {"fringe",    &Look::fringe   },
+            {"scanlines", &Look::scanlines},
+            {"roll",      &Look::roll     },
+            {"vignette",  &Look::vignette },
+            {"flicker",   &Look::flicker  },
+            {"noise",     &Look::noise    },
+            {"tear",      &Look::tear     },
+            {"wobble",    &Look::wobble   },
+            {"speed",     &Look::speed    },
+        };
+        for (const auto &[name, part] : parts) {
+            lua_getfield(lua, 2, name);
+            const double value = lua_tonumber(lua, -1);
+            if (lua_isnumber(lua, -1) != 0 && std::isfinite(value)) {
+                (*look).*part = static_cast<float>(std::clamp(value, 0.0, 20.0));
+            }
+            lua_pop(lua, 1);
+        }
+    }
+    Set(layer == "all" ? Layer::All : Layer::Scene, look);
+    return 0;
+}
+
+/**
+ *
  * fnfhost.prompt: the key or button for "confirm" or "back" on the device last used.
  *
  */
@@ -1565,6 +1622,9 @@ void RegisterFnfHost(lua_State *lua) {
         {"reset",    FnfReset   },
         {"edges",    FnfEdges   },
         {"blackout", FnfBlackout},
+        {"opacity",  FnfOpacity },
+        {"hud",      FnfHud     },
+        {"look",     FnfLook    },
     };
     lua_createtable(lua, 0, static_cast<int>(std::size(functions)) + 1);
     for (const auto &[name, function] : functions) {

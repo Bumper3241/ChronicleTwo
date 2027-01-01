@@ -7,6 +7,7 @@
 #include "cameracontrol.hpp"
 #include "eventsprite.hpp"
 #include "fnf.hpp"
+#include "fnf_screen.hpp"
 #include "gfx/gfx.hpp"
 #include "mg_drawenv.hpp"
 #include "mg_drawprim.hpp"
@@ -420,6 +421,16 @@ void CEventSprite2::Draw() {
     float width = put_w * scale_x;
     float height = put_h * scale_y;
 
+    // A song can fade its arrows and score, and show them on a bent screen.
+    float      tint[4] = {color[0], color[1], color[2], color[3] * dc2::fnf::HudOpacity()};
+    const auto corner = [&](float x, float y) {
+        dc2::fnf::screen::Point place{.x = pos[0] + x, .y = pos[1] + y};
+        if (dc2::fnf::screen::Bends()) {
+            place = dc2::fnf::screen::Bend(place);
+        }
+        prim.Vertex(place.x, place.y, 0.0f);
+    };
+
     switch (sprite_type) {
         case EVENT_SPRITE2_TYPE_SCREEN:
             prim.Coord(0);
@@ -428,7 +439,8 @@ void CEventSprite2::Draw() {
 
             // Display frames only slide a sprite whose texture coordinates stay the same, and a rectangle's are adjusted to
             // its place and size, so a sliding one is drawn by its corners.
-            if (rot_z != 0.0f || gfx::CurrentInterp2D().key != 0) {
+            // So is one that a bent screen bends.
+            if (rot_z != 0.0f || gfx::CurrentInterp2D().key != 0 || dc2::fnf::screen::Bends()) {
                 float x0 = -width * cosf(rot_z) - -height * sinf(rot_z);
                 float y0 = -width * sinf(rot_z) + -height * cosf(rot_z);
                 float x1 = width * cosf(rot_z) - -height * sinf(rot_z);
@@ -441,21 +453,21 @@ void CEventSprite2::Draw() {
 
                 if (texture != nullptr) {
                     prim.Texture(texture);
-                    prim.Color(color);
+                    prim.Color(tint);
                     prim.TextureCrd(uv_x, uv_y);
-                    prim.Vertex(pos[0] + x0, pos[1] + y0, 0.0f);
+                    corner(x0, y0);
                     prim.TextureCrd(uv_x + uv_w, uv_y);
-                    prim.Vertex(pos[0] + x1, pos[1] + y1, 0.0f);
+                    corner(x1, y1);
                     prim.TextureCrd(uv_x, uv_y + uv_h);
-                    prim.Vertex(pos[0] + x2, pos[1] + y2, 0.0f);
+                    corner(x2, y2);
                     prim.TextureCrd(uv_x + uv_w, uv_y + uv_h);
-                    prim.Vertex(pos[0] + x3, pos[1] + y3, 0.0f);
+                    corner(x3, y3);
                 } else {
-                    prim.Color(color);
-                    prim.Vertex(pos[0] + x0, pos[1] + y0, 0.0f);
-                    prim.Vertex(pos[0] + x1, pos[1] + y1, 0.0f);
-                    prim.Vertex(pos[0] + x2, pos[1] + y2, 0.0f);
-                    prim.Vertex(pos[0] + x3, pos[1] + y3, 0.0f);
+                    prim.Color(tint);
+                    corner(x0, y0);
+                    corner(x1, y1);
+                    corner(x2, y2);
+                    corner(x3, y3);
                 }
 
                 prim.End();
@@ -464,13 +476,13 @@ void CEventSprite2::Draw() {
 
                 if (texture != nullptr) {
                     prim.Texture(texture);
-                    prim.Color(color);
+                    prim.Color(tint);
                     prim.TextureCrd(uv_x, uv_y);
                     prim.Vertex(pos[0] - width, pos[1] - height, 0.0f);
                     prim.TextureCrd(uv_x + uv_w, uv_y + uv_h);
                     prim.Vertex(pos[0] + width, pos[1] + height, 0.0f);
                 } else {
-                    prim.Color(color);
+                    prim.Color(tint);
                     prim.Vertex(pos[0] - width, pos[1] - height, 0.0f);
                     prim.Vertex(pos[0] + width, pos[1] + height, 0.0f);
                 }

@@ -4,6 +4,7 @@
 
 #include "common.h"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstdio>
@@ -13,6 +14,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "actionchara.hpp"
 #include "character.hpp"
@@ -322,10 +325,51 @@ int dc2::world::ChooseMap(std::string_view name) {
 
 std::vector<dc2::world::MapEntry> dc2::world::MapTable() {
     std::vector<MapEntry> maps;
-    for (int map_no = 0; map_no < MapNameNum; ++map_no) {
+    const auto            add = [&maps](std::string name) {
+        const int            map_no = SearchMapNo(name.data());
         const MAP_NAME_INFO *info = GetMapNameInfo(map_no);
-        if (info != nullptr && info->name != nullptr) {
-            maps.push_back({.name = info->name, .title = info->title != nullptr ? info->title : "", .type = info->type, .category = info->sel_type});
+        if (name.empty() || std::ranges::contains(maps, name, &MapEntry::name)) {
+            return;
+        }
+        MapEntry entry;
+        entry.name = std::move(name);
+        if (info != nullptr) {
+            entry.title = info->title != nullptr ? info->title : "";
+            entry.type = info->type;
+            entry.category = std::clamp(info->sel_type, 0, MAP_SEL_TYPE_NUM - 1);
+        }
+        maps.push_back(std::move(entry));
+    };
+
+    // The list that the map selection screen reads: a folder, then a map's file in it on each line.
+    std::vector<u8> list(512 * 1024);
+    char                   path[] = "map/map.lst";
+    int                    size = 0;
+    if (LoadFile2(path, list, &size, 0) != 0 && size > 0) {
+        std::string_view text(reinterpret_cast<const char *>(list.data()), std::min<std::size_t>(static_cast<std::size_t>(size), list.size()));
+        bool             folder = true;
+        while (!text.empty()) {
+            const std::size_t end = text.find('\n');
+            std::string       line(text.substr(0, end));
+            text.remove_prefix(end == std::string_view::npos ? text.size() : end + 1);
+            while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\0')) {
+                line.pop_back();
+            }
+            if (std::exchange(folder, false)) {
+                continue;
+            }
+            std::ranges::replace(line, '\\', '/');
+            if (!line.empty() && line.find("cmn") == std::string::npos) {
+                line.erase(0, line.find_last_of('/') + 1); // npos + 1 is 0.
+                line.resize(std::min(line.size(), line.find('.')));
+                add(std::move(line));
+            }
+        }
+    }
+    if (maps.empty()) {
+        for (int map_no = 0; map_no < MapNameNum; ++map_no) {
+            const MAP_NAME_INFO *info = GetMapNameInfo(map_no);
+            add(info != nullptr && info->name != nullptr ? info->name : "");
         }
     }
     return maps;

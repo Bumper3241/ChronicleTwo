@@ -2,11 +2,15 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <deque>
 #include <utility>
 
+#include "character.hpp"
+#include "event.hpp"
 #include "event_func.hpp"
 #include "fnf_editor.hpp"
+#include "fnf_screen.hpp"
 #include "mglib.hpp"
 #include "options/rows.hpp"
 #include "platform/audio.hpp"
@@ -14,6 +18,7 @@
 #include "platform/datapacks.hpp"
 #include "platform/input.hpp"
 #include "present.hpp"
+#include "scenesnd.hpp"
 
 namespace dc2::fnf {
 namespace {
@@ -35,6 +40,7 @@ std::deque<Press>                          presses;
 std::array<SpriteGlide, EVENT_SPRITE2_NUM> glides{};
 bool                                       reset_pressed = false;
 bool                                       blackout = false;
+float                                      hud_opacity = 1.0f;
 std::uint64_t                              next_generation = 0;
 std::array<bool, EVENT_SPRITE2_NUM>        sharp{};
 std::optional<double>                      paused_at;         // RealTime of the pause under way.
@@ -101,6 +107,8 @@ void Finish() {
 void Reset() {
     Finish();
     Blackout(false);
+    SetHudOpacity(1.0f);
+    screen::Reset();
     editor::Reset();
     sharp.fill(false);
 }
@@ -175,6 +183,23 @@ void Blackout(bool on) {
 }
 
 bool BlackedOut() { return blackout; }
+
+void SetHudOpacity(float opacity) { hud_opacity = std::isfinite(opacity) ? std::clamp(opacity, 0.0f, 1.0f) : 1.0f; }
+
+float HudOpacity() { return hud_opacity; }
+
+void SetCharacterOpacity(int character_no, double opacity) {
+    CCharacter2 *character = EventScene != nullptr ? EventScene->GetCharacter(character_no) : nullptr;
+    if (character == nullptr) {
+        return;
+    }
+    // The game's own fade, held still on its way.
+    const bool between = opacity > 0.0 && opacity < 1.0;
+    character->Show(opacity > 0.0 ? 1 : 0);
+    character->fade = between ? 1 : 0;
+    character->fade_speed = 0.0f;
+    character->fade_alpha = between ? static_cast<float>(opacity) : -1.0f;
+}
 
 mgPortExtent ScreenEdges() {
     // A script's sprite positions start 32 rows down the screen.

@@ -10,6 +10,7 @@
 #include <string>
 
 #include "fnf_editor.hpp"
+#include "fnf_screen.hpp"
 #include "platform/paths.hpp"
 
 namespace {
@@ -77,6 +78,23 @@ TEST(FnfEditor, RefusesWhatCannotBeKept) {
 
 TEST(FnfEditor, OnlyTheNamedMapTakesItsScript) {
     EXPECT_EQ(dc2::fnf::editor::TakeStage("s01"), std::nullopt);
+}
+
+TEST(FnfScreen, TheGlassBendsTheCornersInAndLeavesTheMiddle) {
+    using namespace dc2::fnf::screen;
+    const Point middle = Bulge({.x = 0.0f, .y = 0.0f}, 1.0f);
+    EXPECT_FLOAT_EQ(middle.x, 0.0f);
+    EXPECT_FLOAT_EQ(middle.y, 0.0f);
+    const Point side = Bulge({.x = 1.0f, .y = 0.0f}, 1.0f);
+    EXPECT_FLOAT_EQ(side.x, 1.0f);
+    const Point corner = Bulge({.x = 1.0f, .y = -1.0f}, 1.0f);
+    EXPECT_LT(corner.x, 0.95f);
+    EXPECT_GT(corner.y, -0.95f);
+    const Point flat = Bulge({.x = 1.0f, .y = -1.0f}, 0.0f);
+    EXPECT_FLOAT_EQ(flat.x, 1.0f);
+    EXPECT_FLOAT_EQ(Shade({.x = 0.0f, .y = 0.0f}, 1.0f), 1.0f);
+    EXPECT_NEAR(Shade({.x = 1.0f, .y = 1.0f}, 1.0f), 0.0f, 0.001f);
+    EXPECT_FLOAT_EQ(Shade({.x = 1.0f, .y = 1.0f}, 0.0f), 1.0f);
 }
 
 } // namespace

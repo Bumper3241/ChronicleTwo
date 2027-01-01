@@ -99,6 +99,17 @@ void Blackout(bool on);
 bool BlackedOut();
 
 /**
+ * Fades every event sprite on the screen: 1 shows them as they are, 0 hides them.
+ */
+void  SetHudOpacity(float opacity);
+float HudOpacity();
+
+/**
+ * Makes an event's character solid at 1, hidden at 0 or see-through in between, at once.
+ */
+void SetCharacterOpacity(int character, double opacity);
+
+/**
  * Returns the edges of the window in the units of an event sprite's position in a script, which grow with a wide window.
  */
 mgPortExtent ScreenEdges();

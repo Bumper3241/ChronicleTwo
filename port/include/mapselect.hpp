@@ -218,7 +218,8 @@ struct MapEntry {
 };
 
 /**
- * Returns the maps of the game's table, in its order.
+ * Returns the maps of the map selection screen, in its order. One outside the game's table has no title and is "New", as
+ * it is there.
  */
 std::vector<MapEntry> MapTable();
 
