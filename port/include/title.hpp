@@ -229,6 +229,7 @@ enum TitleLangPhase {
 enum OmakeType {
     OMAKE_TYPE_DUNGEON = 0, /**< Extra played in the dungeon mode, starting with event 6000. */
     OMAKE_TYPE_GYORACE = 1, /**< Fish race extra played in the town mode. */
+    OMAKE_TYPE_FNF     = 2, /**< FNF Freeplay, the song hub of the fnf datapack in the town mode. */
 };
 
 // clang-format on
@@ -242,6 +243,7 @@ enum OmakeType {
 enum OmakePlayEnableBit {
     OMAKE_ENABLE_GYORACE = 0x01, /**< The fish race extra may be played. */
     OMAKE_ENABLE_DUNGEON = 0x02, /**< The dungeon extra may be played. */
+    OMAKE_ENABLE_FNF     = 0x04, /**< FNF Freeplay may be played, as the fnf datapack is enabled. */
     OMAKE_ENABLE_COSTUME = 0x80, /**< A new game is given the costumes in CostumeOptionEnv. */
 };
 

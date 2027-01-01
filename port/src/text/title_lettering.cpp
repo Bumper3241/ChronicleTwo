@@ -151,6 +151,10 @@ std::span<const TitleLabel> TitleMenuLabels() { return kMenu; }
 
 std::span<const TitleLabel> TitlePushStartLabels() { return kPushStart; }
 
+bool DrawTitleButton(mgCDrawPrim &prim, float x, float y, std::string_view text) {
+    return DrawButton(prim, x, y, kMenu[4], text, kMenu[4].x, kMenu[4].y + kMenu[4].plate_dy - 1, kEm);
+}
+
 bool DrawTitleLettering(mgCDrawPrim &prim, float x, float y, mgRect<int> cell) {
     if (!ConfigGet().font_sharp || !prim.prim.TME) {
         return false;

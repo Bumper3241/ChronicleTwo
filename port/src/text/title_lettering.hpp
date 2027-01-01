@@ -19,6 +19,13 @@ bool DrawTitleLettering(mgCDrawPrim &prim, float x, float y, mgRect<int> cell);
 
 /**
  *
+ * Draws a title menu button with any text, on the blank plate of the title atlas the prim must hold.
+ *
+ */
+bool DrawTitleButton(mgCDrawPrim &prim, float x, float y, std::string_view text);
+
+/**
+ *
  * Describes one of the nine pieces a blank plate is drawn from, in texels from its cell's top-left.
  *
  */

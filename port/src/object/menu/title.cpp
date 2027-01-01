@@ -37,12 +37,14 @@
 #include "movie.hpp"
 #include "nd_meswin.hpp"
 #include "pal_timing.hpp"
+#include "platform/datapacks.hpp"
 #include "prespr.hpp"
 #include "savedata.hpp"
 #include "sceneload.hpp"
 #include "snd_mngr.hpp"
 #include "sound.hpp"
 #include "sysmes.hpp"
+#include "text/title_lettering.hpp"
 #include "title.hpp"
 #include "userdata.hpp"
 #include "wavetable.hpp"
@@ -525,6 +527,36 @@ int CheckOmakeFlag() {
     return TitleOmakeFlag;
 }
 
+/**
+ *
+ * Returns the extras that need no save on a memory card: FNF Freeplay while the fnf datapack is enabled.
+ *
+ */
+static int FreeOmakeAttr() {
+    return datapacks::Resolve("scripts/lib/fnf.luau") ? OMAKE_ENABLE_FNF : 0;
+}
+
+/**
+ *
+ * Returns the extra a row of the extras menu starts, in the order TitleModeDraw lists them.
+ *
+ */
+static int OmakeRowType(int row) {
+    static constexpr int order[][2] = {
+        {OMAKE_ENABLE_DUNGEON, OMAKE_TYPE_DUNGEON},
+        {OMAKE_ENABLE_GYORACE, OMAKE_TYPE_GYORACE},
+        {OMAKE_ENABLE_FNF,     OMAKE_TYPE_FNF    },
+    };
+
+    for (const auto &extra : order) {
+        if ((OmakePlayEnableAttr & extra[0]) != 0 && row-- == 0) {
+            return extra[1];
+        }
+    }
+
+    return OMAKE_TYPE_DUNGEON;
+}
+
 void InitOmakeEnv(int type, INIT_LOOP_ARG *arg, int *loop_no) {
     int map_no = -1;
     int mode = 0;
@@ -547,6 +579,12 @@ void InitOmakeEnv(int type, INIT_LOOP_ARG *arg, int *loop_no) {
         mode = 2;
     }
 
+    if (type == OMAKE_TYPE_FNF) {
+        event_no = 0x64;
+        map_no = SearchMapNo(const_cast<char *>("i03h06"));
+        mode = LOOP_EDIT;
+    }
+
     if (loop_no != nullptr) {
         *loop_no = mode;
     }
@@ -558,7 +596,10 @@ void InitOmakeEnv(int type, INIT_LOOP_ARG *arg, int *loop_no) {
     }
 
     OmakeFlag = 1;
-    DebugGetItem(&GetSaveData()->user_data, item_mode);
+
+    if (type != OMAKE_TYPE_FNF) {
+        DebugGetItem(&GetSaveData()->user_data, item_mode);
+    }
 }
 
 void TitleInit(INIT_LOOP_ARG arg) {
@@ -895,6 +936,13 @@ int TitleLoop() {
                 TitleInfo->next_mode = TITLE_MODE_HDD_INSTALL;
             }
 
+            if (result == TITLE_KEY_OMAKE && OmakeRowType(TitleInfo->omake_select) == OMAKE_TYPE_FNF) {
+                // Freeplay keeps no mini-game save, so it starts without the menu that asks for one.
+                dc2::memory::CopyTrackedBytes(&TitleInfo->config, &GetSaveData()->config, sizeof(SV_CONFIG_OPTION));
+                result = 0;
+                next_loop = 11;
+            }
+
             if (result == TITLE_KEY_OMAKE) {
                 MenuArg.param[0] = 0;
                 result = 0;
@@ -1079,21 +1127,7 @@ int TitleLoop() {
     }
 
     if (next_loop == 11) {
-        int omake_type = OMAKE_TYPE_DUNGEON;
-
-        if (TitleInfo->omake_num == 2) {
-            if (TitleInfo->omake_select == 1) {
-                omake_type = OMAKE_TYPE_GYORACE;
-            }
-        } else {
-            if (OmakePlayEnableAttr & OMAKE_ENABLE_DUNGEON) {
-                omake_type = OMAKE_TYPE_DUNGEON;
-            }
-
-            if (OmakePlayEnableAttr & OMAKE_ENABLE_GYORACE) {
-                omake_type = OMAKE_TYPE_GYORACE;
-            }
-        }
+        const int omake_type = OmakeRowType(TitleInfo->omake_select);
 
         InitSaveData();
         dc2::memory::CopyTrackedBytes(&GetSaveData()->config, &TitleInfo->config, sizeof(SV_CONFIG_OPTION));
@@ -1652,6 +1686,10 @@ static int TitleModeKey() {
                         TitleInfo->omake_gyorace = 1;
                     }
 
+                    if (OmakePlayEnableAttr & OMAKE_ENABLE_FNF) {
+                        TitleInfo->omake_num++;
+                    }
+
                     MenuSePlay(SYSTEM_SE_DECIDE);
                 } else {
                     MenuSePlay(SYSTEM_SE_CANCEL);
@@ -1786,7 +1824,7 @@ void TitleModeDraw() {
     int x = {};
     int y = {};
     int row_num = {};
-    int row_y[2];
+    int row_y[3];
     int row = {};
     TitleMapDraw();
     mgTexManager.ReloadTexture(0x40, (sceVif1Packet *) nullptr);
@@ -1863,6 +1901,7 @@ void TitleModeDraw() {
         row = 0;
         row_y[0] = 0xD0 - TitleInfo->omake_num * 0x1B;
         row_y[1] = row_y[0] + 0x3C;
+        row_y[2] = row_y[1] + 0x3C;
         cursor_goal_y = static_cast<float>(row_y[TitleInfo->omake_select]);
         prim.Color(0x80, 0x80, 0x80, static_cast<int>(TitleInfo->omake_alpha));
 
@@ -1873,7 +1912,11 @@ void TitleModeDraw() {
 
         if (OmakePlayEnableAttr & 1) {
             mgRect<int> gyorace_rect(0x5C, 0xCA, 0xD2, 0x36);
-            PrimQuad(&prim, 151.0f, static_cast<float>(row_y[row]), gyorace_rect);
+            PrimQuad(&prim, 151.0f, static_cast<float>(row_y[row++]), gyorace_rect);
+        }
+
+        if (OmakePlayEnableAttr & OMAKE_ENABLE_FNF) {
+            dc2::text::DrawTitleButton(prim, 151.0f, static_cast<float>(row_y[row]), "FNF Freeplay");
         }
 
         prim.End();
@@ -2134,7 +2177,7 @@ void TitleMCCheckInit(int boot_mode) {
         return;
     }
     TitleMCCheckBootMode = boot_mode != 0;
-    OmakePlayEnableAttr = 0;
+    OmakePlayEnableAttr = FreeOmakeAttr();
     CostumeOptionEnv = 0;
 
     if (&TitleMCCheck->card[0] != nullptr) {
@@ -2209,7 +2252,7 @@ int TitleMCCheckKey() {
             if (busy) {
                 TitleMCCheckFileFind[TitleMCCheckPort] = TitleMCCheck->CheckDataFileNum();
                 u_long costume_bit = 0;
-                OmakePlayEnableAttr |= TitleMCCheck->CheckOmake(&costume_bit);
+                OmakePlayEnableAttr |= TitleMCCheck->CheckOmake(&costume_bit) & ~OMAKE_ENABLE_FNF;
                 CostumeOptionEnv |= costume_bit;
 
                 if (TitleMCCheckBootMode != 0 && MasterDebugModeOn == 0) {
