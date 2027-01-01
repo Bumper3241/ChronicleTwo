@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "fnf_editor.hpp"
 #include "gamepad.hpp"
 #include "mainloop.hpp"
 #include "menu_mouse_item.hpp"
@@ -505,7 +506,7 @@ bool MenuMousePointerVisible() {
 
 void MenuMouseDraw() {
     const bool visible = MenuMousePointerVisible();
-    MouseSetPointerCursor(visible);
+    MouseSetPointerCursor(visible || dc2::fnf::editor::Open());
     if (!visible) {
         return;
     }

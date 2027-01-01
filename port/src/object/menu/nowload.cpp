@@ -8,6 +8,7 @@
 #include "dataread.hpp"
 #include "event.hpp"
 #include "fnf.hpp"
+#include "fnf_editor.hpp"
 #include "gamepad.hpp"
 #include "mainloop.hpp"
 #include "memory/tracked_copy.hpp"
@@ -463,7 +464,7 @@ int GetPauseFlag() {
 int PauseStart(PAUSE_INFO *info) {
     int result = 1;
 
-    if (PauseEnableFlag == 0) {
+    if (PauseEnableFlag == 0 || dc2::fnf::editor::Open()) {
         return 0;
     }
 

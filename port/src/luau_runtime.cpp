@@ -38,6 +38,7 @@
 
 #include "event_func.hpp"
 #include "fnf.hpp"
+#include "fnf_editor.hpp"
 #include "log/game_output.hpp"
 #include "log/log.hpp"
 #include "luau_bindings.hpp"
@@ -1603,6 +1604,7 @@ lua_State *EnsureState() {
     RegisterCmath(state);
     RegisterVmHost(state);
     RegisterFnfHost(state);
+    dc2::fnf::editor::Register(state);
 
     lua_createtable(state, 0, 0);
     module_cache_ref = lua_ref(state, -1);

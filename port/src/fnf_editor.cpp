@@ -1,0 +1,938 @@
+#include "fnf_editor.hpp"
+#include "lua.h"
+#include "lualib.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "audio/mixer.hpp"
+#include "audio/pcm.hpp"
+#include "audio/stream.hpp"
+#include "character.hpp"
+#include "event.hpp"
+#include "font.hpp"
+#include "gameutil.hpp"
+#include "mapselect.hpp"
+#include "menu_mouse.hpp"
+#include "mg_drawprim.hpp"
+#include "mg_frame.hpp"
+#include "mg_texture.hpp"
+#include "mglib.hpp"
+#include "nlohmann/json.hpp"
+#include "platform/config.hpp"
+#include "platform/datapacks.hpp"
+#include "platform/input.hpp"
+#include "platform/legacy_encoding.hpp"
+#include "platform/mouse.hpp"
+#include "platform/paths.hpp"
+#include "platform/window.hpp"
+#include "render/renderer.hpp"
+#include "scenesnd.hpp"
+
+namespace dc2::fnf::editor {
+namespace {
+
+using Json = nlohmann::ordered_json;
+
+constexpr std::size_t kMostShapes = 6000;
+constexpr int         kMostDepth = 32; // Nesting of tables in a file.
+
+/**
+ * One thing on the screen, in the units of the 512 by 480 frame; a wide window shows more at its sides.
+ */
+struct Shape {
+    enum class Kind {
+        Box,
+        Text,
+        Picture
+    };
+
+    Kind                        kind = Kind::Box;
+    float                       x = 0;
+    float                       y = 0;
+    float                       w = 0;
+    float                       h = 0;
+    std::array<std::uint8_t, 4> color{}; // 128 is full brightness and opacity, as everywhere in the game.
+    int                         size = 0;
+    int                         block = 0;
+    std::array<float, 4>        cut{};
+    std::string                 text; // A text's letters or a picture's texture.
+};
+
+bool                        open = false;
+bool                        typing = false;
+std::vector<Shape>          shapes;
+float                       pointer_x = 256.0f;
+float                       pointer_y = 240.0f;
+std::uint32_t               pointer_held = 0;
+std::map<std::string, Json> kept;
+std::string                 stage_map;
+std::string                 stage_script;
+
+std::uint8_t ColorOf(lua_State *lua, int index, double otherwise) {
+    return static_cast<std::uint8_t>(std::clamp(luaL_optnumber(lua, index, otherwise), 0.0, 255.0) * 128.0 / 255.0 + 0.5);
+}
+
+float NumberOf(lua_State *lua, int index) {
+    const double value = luaL_checknumber(lua, index);
+    return std::isfinite(value) ? static_cast<float>(std::clamp(value, -1.0e6, 1.0e6)) : 0.0f;
+}
+
+void Add(Shape shape) {
+    if (shapes.size() < kMostShapes) {
+        shapes.push_back(std::move(shape));
+    }
+}
+
+CFont FontOf(int size) {
+    CFont font;
+    font.SetDrawSize(size, size + 4);
+    font.SetClearance(size, size + 5);
+    return font;
+}
+
+int WidthOf(const std::string &text, int size) {
+    CFont       font = FontOf(size);
+    std::string line = text.substr(0, FONT_STR_MAX - 1);
+    int         w = 0;
+    int         h = 0;
+    font.CalcDrawWH(line.data(), &w, &h);
+    return w;
+}
+
+// Values of a script and of a JSON file. A table with a first element is a list.
+Json FromLua(lua_State *lua, int index, int depth = 0) {
+    if (depth > kMostDepth) {
+        luaL_error(lua, "tables are nested too deeply");
+    }
+    index = lua_absindex(lua, index);
+    switch (lua_type(lua, index)) {
+        case LUA_TBOOLEAN:
+            return lua_toboolean(lua, index) != 0;
+        case LUA_TNUMBER: {
+            const double value = lua_tonumber(lua, index);
+            if (!std::isfinite(value)) {
+                return 0;
+            }
+            if (value == std::floor(value) && std::abs(value) < 9.0e15) {
+                return static_cast<std::int64_t>(value);
+            }
+            return std::round(value * 10000.0) / 10000.0;
+        }
+        case LUA_TSTRING: {
+            std::size_t length = 0;
+            const char *text = lua_tolstring(lua, index, &length);
+            return std::string(text, length);
+        }
+        case LUA_TTABLE: {
+            const int length = lua_objlen(lua, index);
+            if (length > 0) {
+                Json list = Json::array();
+                for (int i = 1; i <= length; ++i) {
+                    lua_rawgeti(lua, index, i);
+                    list.push_back(FromLua(lua, -1, depth + 1));
+                    lua_pop(lua, 1);
+                }
+                return list;
+            }
+            // Tables have no order, so names go to the file sorted.
+            std::map<std::string, Json> sorted;
+            lua_pushnil(lua);
+            while (lua_next(lua, index) != 0) {
+                if (lua_type(lua, -2) == LUA_TSTRING) {
+                    sorted.emplace(lua_tostring(lua, -2), FromLua(lua, -1, depth + 1));
+                }
+                lua_pop(lua, 1);
+            }
+            Json object = Json::object();
+            for (auto &[name, value] : sorted) {
+                object[name] = std::move(value);
+            }
+            return object;
+        }
+        default:
+            return nullptr;
+    }
+}
+
+void ToLua(lua_State *lua, const Json &value) {
+    luaL_checkstack(lua, 4, "nested too deeply");
+    if (value.is_boolean()) {
+        lua_pushboolean(lua, value.get<bool>() ? 1 : 0);
+    } else if (value.is_number()) {
+        lua_pushnumber(lua, value.get<double>());
+    } else if (value.is_string()) {
+        const auto &text = value.get_ref<const std::string &>();
+        lua_pushlstring(lua, text.data(), text.size());
+    } else if (value.is_array()) {
+        lua_createtable(lua, static_cast<int>(value.size()), 0);
+        int at = 0;
+        for (const auto &element : value) {
+            ToLua(lua, element);
+            lua_rawseti(lua, -2, ++at);
+        }
+    } else if (value.is_object()) {
+        lua_createtable(lua, 0, static_cast<int>(value.size()));
+        for (const auto &[name, element] : value.items()) {
+            lua_pushlstring(lua, name.data(), name.size());
+            ToLua(lua, element);
+            lua_rawset(lua, -3);
+        }
+    } else {
+        lua_pushnil(lua);
+    }
+}
+
+// The editor's own folder, beside datapacks. Rebuilding the datapack leaves it alone.
+std::filesystem::path Folder() {
+    const std::filesystem::path &root = PathsDataRoot();
+    return (root.has_filename() ? root : root.parent_path()).parent_path() / "fnf";
+}
+
+std::string NameOf(lua_State *lua, int index) {
+    std::string name = luaL_checkstring(lua, index);
+    if (!FileNameAllowed(name)) {
+        luaL_error(lua, "a file cannot be called %s", name.c_str());
+    }
+    return name;
+}
+
+/**
+ * A recording that plays from any point, for hearing a song while its notes are placed.
+ */
+struct Recording {
+    ::audio::StreamChannel                   channel;
+    std::shared_ptr<const ::audio::PcmTrack> track;
+    std::string                              name;
+};
+
+Recording &Player() {
+    static Recording      player;
+    static std::once_flag attached;
+    std::call_once(attached, [] { ::audio::DefaultMixer().AddStreamChannel(&player.channel); });
+    return player;
+}
+
+CCharacter2 *CharacterOf(lua_State *lua, int index) {
+    return EventScene != nullptr ? EventScene->GetCharacter(static_cast<int>(luaL_checkinteger(lua, index))) : nullptr;
+}
+
+void PushReadable(lua_State *lua, const char *text) {
+    const std::string readable = legacy_encoding::ReadableText(text).value_or(text);
+    lua_pushlstring(lua, readable.data(), readable.size());
+}
+
+// Moves the pointer by what the mouse moved, in the frame's units, within the window.
+void MovePointer(float dx, float dy) {
+    const auto &config = ConfigGet();
+    const float gain = MouseCaptured() ? MenuMouseGain(dx, dy, config.menu_pointer_speed, config.menu_pointer_acceleration) : 1.0f;
+    float       units_x = gain;
+    float       units_y = gain;
+    if (mgPortRendererReady()) {
+        const auto mapping = gfx::GetUiMapping(gfx::kMainTarget);
+        int        width = static_cast<int>(mapping.pixel_width);
+        int        height = static_cast<int>(mapping.pixel_height);
+        WindowSize(width, height);
+        units_x = gain * MenuMouseUnits(mapping.scale_x, mapping.pixel_width, width);
+        units_y = gain * MenuMouseUnits(mapping.scale_y, mapping.pixel_height, height);
+    }
+    const auto edges = mgPortVisibleUiExtent(gfx::kMainTarget);
+    if (std::isfinite(dx) && std::isfinite(dy)) {
+        pointer_x = std::clamp(pointer_x + dx * units_x, edges.left, std::max(edges.left, edges.right - 1.0f));
+        pointer_y = std::clamp(pointer_y + dy * units_y, edges.top, std::max(edges.top, edges.bottom - 1.0f));
+    }
+}
+
+/**
+ *
+ * fnfui.open: takes the pointer and the keyboard, or gives them back.
+ *
+ */
+int UiOpen(lua_State *lua) {
+    const bool on = lua_toboolean(lua, 1) != 0;
+    if (on && !open) {
+        pointer_x = 256.0f;
+        pointer_y = 240.0f;
+        InputSetMenuMouse(true);
+        pointer_held = InputTakeMenuMouse().buttons;
+    } else if (!on && open) {
+        InputSetMenuMouse(false);
+        MouseSetPointerCursor(false);
+    }
+    open = on;
+    return 0;
+}
+
+/**
+ *
+ * fnfui.input: what the pointer did since the last tick: x, y, dx, dy, wheel, held, pressed and released (bit 1 left, 2
+ * right, 4 middle), and the text typed while typing is on.
+ *
+ */
+int UiInput(lua_State *lua) {
+    const InputMenuMouse mouse = InputTakeMenuMouse();
+    const float          from_x = pointer_x;
+    const float          from_y = pointer_y;
+    MovePointer(mouse.dx, mouse.dy);
+    const std::uint32_t before = std::exchange(pointer_held, mouse.buttons);
+    InputSetTextEntry(typing);
+    const std::string text = typing ? InputTakeText() : std::string();
+    lua_createtable(lua, 0, 9);
+    const auto number = [&](const char *name, double value) {
+        lua_pushnumber(lua, value);
+        lua_setfield(lua, -2, name);
+    };
+    number("x", pointer_x);
+    number("y", pointer_y);
+    number("dx", pointer_x - from_x);
+    number("dy", pointer_y - from_y);
+    number("wheel", std::isfinite(mouse.wheel) ? mouse.wheel : 0.0f);
+    number("held", mouse.buttons);
+    number("pressed", mouse.buttons & ~before);
+    number("released", before & ~mouse.buttons);
+    lua_pushlstring(lua, text.data(), text.size());
+    lua_setfield(lua, -2, "text");
+    return 1;
+}
+
+/**
+ *
+ * fnfui.typing: while on, letters go to fnfui.input's text instead of pressing buttons.
+ *
+ */
+int UiTyping(lua_State *lua) {
+    typing = lua_toboolean(lua, 1) != 0;
+    InputSetTextEntry(typing);
+    return 0;
+}
+
+/**
+ *
+ * fnfui.key: whether a key is held, by its name ("W", "Left Shift").
+ *
+ */
+int UiKey(lua_State *lua) {
+    lua_pushboolean(lua, InputBindSourceHeld(luaL_checkstring(lua, 1)) ? 1 : 0);
+    return 1;
+}
+
+/**
+ *
+ * fnfui.clear: takes everything off the screen. What is drawn after it stays until the next one.
+ *
+ */
+int UiClear(lua_State * /*lua*/) {
+    shapes.clear();
+    return 0;
+}
+
+/**
+ *
+ * fnfui.box: x, y, width, height, red, green, blue and opacity, 0 to 255.
+ *
+ */
+int UiBox(lua_State *lua) {
+    Shape shape;
+    shape.x = NumberOf(lua, 1);
+    shape.y = NumberOf(lua, 2);
+    shape.w = NumberOf(lua, 3);
+    shape.h = NumberOf(lua, 4);
+    shape.color = {ColorOf(lua, 5, 255), ColorOf(lua, 6, 255), ColorOf(lua, 7, 255), ColorOf(lua, 8, 255)};
+    Add(std::move(shape));
+    return 0;
+}
+
+/**
+ *
+ * fnfui.text: text, x, y, size, red, green, blue, opacity and the width it has to fit in, if any. Returns its width.
+ *
+ */
+int UiText(lua_State *lua) {
+    Shape shape;
+    shape.kind = Shape::Kind::Text;
+    shape.text = luaL_checkstring(lua, 1);
+    shape.x = NumberOf(lua, 2);
+    shape.y = NumberOf(lua, 3);
+    shape.size = std::clamp(static_cast<int>(luaL_checknumber(lua, 4)), 4, 64);
+    shape.color = {ColorOf(lua, 5, 255), ColorOf(lua, 6, 255), ColorOf(lua, 7, 255), ColorOf(lua, 8, 255)};
+    shape.text.resize(std::min<std::size_t>(shape.text.size(), FONT_STR_MAX - 4));
+    int       width = WidthOf(shape.text, shape.size);
+    const int room = static_cast<int>(luaL_optnumber(lua, 9, 0));
+    if (room > 0 && width > room) {
+        while (!shape.text.empty() && width > room) {
+            shape.text.pop_back();
+            width = WidthOf(shape.text + "..", shape.size);
+        }
+        shape.text += "..";
+    }
+    if (!shape.text.empty()) {
+        Add(std::move(shape));
+    }
+    lua_pushinteger(lua, width);
+    return 1;
+}
+
+/**
+ *
+ * fnfui.width: how wide a text of a size is.
+ *
+ */
+int UiWidth(lua_State *lua) {
+    lua_pushinteger(lua, WidthOf(luaL_checkstring(lua, 1), std::clamp(static_cast<int>(luaL_checknumber(lua, 2)), 4, 64)));
+    return 1;
+}
+
+/**
+ *
+ * fnfui.picture: a part of an event image: its texture's name and block, the part's x, y, width and height, where it goes,
+ * and its colour.
+ *
+ */
+int UiPicture(lua_State *lua) {
+    Shape shape;
+    shape.kind = Shape::Kind::Picture;
+    shape.text = luaL_checkstring(lua, 1);
+    shape.block = static_cast<int>(luaL_checkinteger(lua, 2));
+    for (int i = 0; i < 4; ++i) {
+        shape.cut[i] = NumberOf(lua, 3 + i);
+    }
+    shape.x = NumberOf(lua, 7);
+    shape.y = NumberOf(lua, 8);
+    shape.w = NumberOf(lua, 9);
+    shape.h = NumberOf(lua, 10);
+    shape.color = {ColorOf(lua, 11, 255), ColorOf(lua, 12, 255), ColorOf(lua, 13, 255), ColorOf(lua, 14, 255)};
+    Add(std::move(shape));
+    return 0;
+}
+
+/**
+ *
+ * fnfui.project: where a point of the scene is on the screen, x and y, and whether it is in front of the camera.
+ *
+ */
+int UiProject(lua_State *lua) {
+    alignas(16) float point[4] = {NumberOf(lua, 1), NumberOf(lua, 2), NumberOf(lua, 3), 1.0f};
+    alignas(16) int   screen[4]{};
+    const int         visible = mgTransWorldScreen(screen, point);
+    lua_pushnumber(lua, screen[0] / 16.0);
+    lua_pushnumber(lua, screen[1] / 16.0);
+    lua_pushboolean(lua, visible != 0 ? 1 : 0);
+    return 3;
+}
+
+/**
+ *
+ * fnfui.hit: the first place where a line from one point to another meets the ground or a wall, x, y and z, or nothing.
+ *
+ */
+int UiHit(lua_State *lua) {
+    constexpr float             kStep = 80.0f; // A short box keeps the walls it has to look through few.
+    constexpr int               kMostSteps = 256;
+    static std::vector<CCPoly>  polys(2048);
+    const std::array<double, 3> from = {NumberOf(lua, 1), NumberOf(lua, 2), NumberOf(lua, 3)};
+    const std::array<double, 3> to = {NumberOf(lua, 4), NumberOf(lua, 5), NumberOf(lua, 6)};
+    if (EventScene == nullptr) {
+        return 0;
+    }
+    const double length = std::sqrt((to[0] - from[0]) * (to[0] - from[0]) + (to[1] - from[1]) * (to[1] - from[1]) +
+                                    (to[2] - from[2]) * (to[2] - from[2]));
+    const int    steps = std::clamp(static_cast<int>(length / kStep) + 1, 1, kMostSteps);
+    for (int step = 0; step < steps; ++step) {
+        alignas(16) float a[4];
+        alignas(16) float b[4];
+        alignas(16) float place[4]{};
+        mgVu0FBOX         box{};
+        for (int axis = 0; axis < 3; ++axis) {
+            a[axis] = static_cast<float>(from[axis] + (to[axis] - from[axis]) * step / steps);
+            b[axis] = static_cast<float>(from[axis] + (to[axis] - from[axis]) * (step + 1) / steps);
+            box.max[axis] = std::max(a[axis], b[axis]) + 2.0f;
+            box.min[axis] = std::min(a[axis], b[axis]) - 2.0f;
+        }
+        a[3] = b[3] = box.max[3] = box.min[3] = 1.0f;
+        const int room = static_cast<int>(polys.size());
+        const int count = std::min(EventScene->GetColPoly(polys.data(), box, room), room);
+        if (count > 0 && CheckHit(polys.data(), count, a, b, place, 1, 0) >= 0) {
+            lua_pushnumber(lua, place[0]);
+            lua_pushnumber(lua, place[1]);
+            lua_pushnumber(lua, place[2]);
+            return 3;
+        }
+    }
+    return 0;
+}
+
+/**
+ *
+ * fnfui.maps: every map in the game's table, each with its name, title, type and category.
+ *
+ */
+int UiMaps(lua_State *lua) {
+    lua_newtable(lua);
+    int at = 0;
+    for (const auto &map : dc2::world::MapTable()) {
+        lua_createtable(lua, 0, 4);
+        lua_pushlstring(lua, map.name.data(), map.name.size());
+        lua_setfield(lua, -2, "name");
+        PushReadable(lua, map.title.c_str());
+        lua_setfield(lua, -2, "title");
+        lua_pushinteger(lua, map.type);
+        lua_setfield(lua, -2, "type");
+        lua_pushinteger(lua, map.category);
+        lua_setfield(lua, -2, "category");
+        lua_rawseti(lua, -2, ++at);
+    }
+    return 1;
+}
+
+/**
+ *
+ * fnfui.stage: names the map the script is about to jump to and, if any, the script that runs there instead of its own.
+ *
+ */
+int UiStage(lua_State *lua) {
+    const std::string map = luaL_checkstring(lua, 1);
+    stage_map = map;
+    stage_script = luaL_optstring(lua, 2, "");
+    dc2::world::ChooseMap(map); // So that a map missing from the table is found too.
+    return 0;
+}
+
+/**
+ *
+ * fnfui.keep: keeps a value under a name until the program ends, for the script of the next map.
+ *
+ */
+int UiKeep(lua_State *lua) {
+    const std::string name = luaL_checkstring(lua, 1);
+    if (lua_isnoneornil(lua, 2)) {
+        kept.erase(name);
+    } else {
+        kept[name] = FromLua(lua, 2);
+    }
+    return 0;
+}
+
+/**
+ *
+ * fnfui.kept: the value kept under a name, or nil.
+ *
+ */
+int UiKept(lua_State *lua) {
+    const auto found = kept.find(luaL_checkstring(lua, 1));
+    if (found == kept.end()) {
+        return 0;
+    }
+    ToLua(lua, found->second);
+    return 1;
+}
+
+/**
+ *
+ * fnfui.save: writes a table to one of the editor's files; false when it cannot.
+ *
+ */
+int UiSave(lua_State *lua) {
+    const std::string name = NameOf(lua, 1);
+    const std::string text = FromLua(lua, 2).dump(1, '\t', false, Json::error_handler_t::replace) + "\n";
+    const auto        path = Folder() / (name + ".json");
+    auto              part = path;
+    part += ".part";
+    std::error_code error;
+    std::filesystem::create_directories(path.parent_path(), error);
+    bool written = false;
+    {
+        std::ofstream file(part, std::ios::binary | std::ios::trunc);
+        file << text;
+        file.flush();
+        written = file.good();
+    }
+    // The old file stays until the new one is whole.
+    if (written) {
+        std::filesystem::rename(part, path, error);
+        written = !error;
+    }
+    lua_pushboolean(lua, written ? 1 : 0);
+    return 1;
+}
+
+/**
+ *
+ * fnfui.load: reads one of the editor's files as a table, or nil when there is none that can be read.
+ *
+ */
+int UiLoad(lua_State *lua) {
+    std::ifstream file(Folder() / (NameOf(lua, 1) + ".json"), std::ios::binary);
+    if (!file) {
+        return 0;
+    }
+    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    const Json        value = Json::parse(text, nullptr, false);
+    if (value.is_discarded()) {
+        return 0;
+    }
+    ToLua(lua, value);
+    return 1;
+}
+
+/**
+ *
+ * fnfui.files: the names of the editor's files in one of its folders, sorted.
+ *
+ */
+int UiFiles(lua_State *lua) {
+    std::vector<std::string> names;
+    std::error_code          error;
+    for (std::filesystem::directory_iterator entry(Folder() / NameOf(lua, 1), error), end; !error && entry != end; entry.increment(error)) {
+        if (entry->path().extension() == ".json") {
+            names.push_back(entry->path().stem().generic_string());
+        }
+    }
+    std::ranges::sort(names);
+    lua_createtable(lua, static_cast<int>(names.size()), 0);
+    int at = 0;
+    for (const auto &name : names) {
+        lua_pushlstring(lua, name.data(), name.size());
+        lua_rawseti(lua, -2, ++at);
+    }
+    return 1;
+}
+
+/**
+ *
+ * fnfui.motions: a character's motions in its own order, each with its name, how many ticks it takes and its usual step.
+ *
+ */
+int UiMotions(lua_State *lua) {
+    lua_newtable(lua);
+    const CCharacter2 *character = CharacterOf(lua, 1);
+    if (character == nullptr) {
+        return 1;
+    }
+    std::vector<std::string> seen;
+    int                      at = 0;
+    for (std::size_t list = 0; list < std::size(character->key_list); ++list) {
+        const CHRINFO_KEY_SET *motion = character->key_list[list];
+        for (int i = 0; motion != nullptr && i < character->key_num[list] && motion[i].name[0] != 0; ++i) {
+            const std::string name(motion[i].name, strnlen(motion[i].name, sizeof motion[i].name));
+            if (std::ranges::find(seen, name) != seen.end()) {
+                continue;
+            }
+            seen.push_back(name);
+            lua_createtable(lua, 0, 2);
+            PushReadable(lua, name.c_str());
+            lua_setfield(lua, -2, "name");
+            const double step = motion[i].step > 0.0f ? motion[i].step : 1.0;
+            lua_pushnumber(lua, std::max(0.0, (motion[i].end_frame - motion[i].start_frame) / step));
+            lua_setfield(lua, -2, "ticks");
+            lua_pushnumber(lua, step);
+            lua_setfield(lua, -2, "step");
+            lua_rawseti(lua, -2, ++at);
+        }
+    }
+    return 1;
+}
+
+/**
+ *
+ * fnfui.bones: the names of a character's bones, from the root out.
+ *
+ */
+int UiBones(lua_State *lua) {
+    lua_newtable(lua);
+    CCharacter2 *character = CharacterOf(lua, 1);
+    if (character == nullptr) {
+        return 1;
+    }
+    std::vector<const mgCFrame *> left;
+    if (character->CObjectFrame::frame != nullptr) {
+        left.push_back(character->CObjectFrame::frame);
+    }
+    int at = 0;
+    while (!left.empty() && at < 1024) {
+        const mgCFrame *frame = left.back();
+        left.pop_back();
+        if (frame->name != nullptr && frame->name[0] != 0) {
+            PushReadable(lua, frame->name);
+            lua_rawseti(lua, -2, ++at);
+        }
+        if (frame->brother != nullptr) {
+            left.push_back(frame->brother);
+        }
+        if (frame->child != nullptr) {
+            left.push_back(frame->child);
+        }
+    }
+    return 1;
+}
+
+/**
+ *
+ * fnfui.song: opens a WAV or Ogg file of a datapack to play; its length in milliseconds, or nil.
+ *
+ */
+int UiSong(lua_State *lua) {
+    const std::string name = luaL_checkstring(lua, 1);
+    Recording        &player = Player();
+    if (player.name != name || player.track == nullptr) {
+        std::vector<std::uint8_t> bytes;
+        std::string               error;
+        player.channel.Close();
+        player.track = nullptr;
+        player.name = name;
+        if (!datapacks::ReadFileBytes(std::filesystem::path(name), bytes)) {
+            return 0;
+        }
+        player.track = ::audio::LoadPcmTrack(bytes, std::filesystem::path(name).extension().string(), error);
+        if (player.track == nullptr || player.track->rate <= 0) {
+            player.track = nullptr;
+            return 0;
+        }
+        player.channel.Open(player.track);
+        player.channel.SetLoop(false);
+        player.channel.SetVolume(1.0f, 1.0f);
+    }
+    lua_pushnumber(lua, player.track->Frames() * 1000.0 / player.track->rate);
+    return 1;
+}
+
+/**
+ *
+ * fnfui.play: plays the open song from a time in milliseconds, or stops it without one.
+ *
+ */
+int UiPlay(lua_State *lua) {
+    Recording &player = Player();
+    player.channel.Stop();
+    if (player.track != nullptr && !lua_isnoneornil(lua, 1)) {
+        const double at = std::clamp(luaL_checknumber(lua, 1) * player.track->rate / 1000.0, 0.0, static_cast<double>(player.track->Frames()));
+        player.channel.Seek(static_cast<std::int64_t>(at));
+        player.channel.Play();
+    }
+    return 0;
+}
+
+/**
+ *
+ * fnfui.playing: how far the song is in milliseconds, or nil while it does not play.
+ *
+ */
+int UiPlaying(lua_State *lua) {
+    const Recording &player = Player();
+    if (player.track == nullptr || player.channel.State() != ::audio::StreamState::Playing) {
+        return 0;
+    }
+    lua_pushnumber(lua, player.channel.Position() * 1000.0 / player.track->rate);
+    return 1;
+}
+
+/**
+ *
+ * fnfui.loudness: how loud the song is, 0 to 1, in each of a number of equal parts between two times.
+ *
+ */
+int UiLoudness(lua_State *lua) {
+    const Recording &player = Player();
+    const double     from = luaL_checknumber(lua, 1);
+    const double     to = luaL_checknumber(lua, 2);
+    const int        parts = std::clamp(static_cast<int>(luaL_checkinteger(lua, 3)), 1, 2000);
+    lua_createtable(lua, parts, 0);
+    for (int part = 0; part < parts; ++part) {
+        int peak = 0;
+        if (player.track != nullptr) {
+            const auto &samples = player.track->samples;
+            const auto  frame = [&](double at) {
+                return static_cast<std::int64_t>(std::clamp(at * player.track->rate / 1000.0, 0.0, static_cast<double>(player.track->Frames())));
+            };
+            const std::int64_t first = frame(from + (to - from) * part / parts);
+            const std::int64_t last = frame(from + (to - from) * (part + 1) / parts);
+            const std::int64_t stride = std::max<std::int64_t>(1, (last - first) / 64);
+            for (std::int64_t at = first; at < last; at += stride) {
+                peak = std::max(peak, std::abs(static_cast<int>(samples[static_cast<std::size_t>(at) * 2])));
+            }
+        }
+        lua_pushnumber(lua, peak / 32768.0);
+        lua_rawseti(lua, -2, part + 1);
+    }
+    return 1;
+}
+
+void Prepare(mgCDrawPrim &prim, mgCTexture *texture) {
+    prim.Initialize(nullptr, nullptr);
+    prim.DepthTestEnable(1);
+    prim.DepthTest(MG_DEPTH_TEST_ALWAYS);
+    prim.ZMask(MG_Z_MASK_MASKED);
+    prim.TextureMapEnable(texture != nullptr ? 1 : 0);
+    prim.AlphaBlendEnable(1);
+    prim.AlphaBlend(MG_ALPHA_BLEND_NORMAL);
+    prim.AlphaTestEnable(0);
+    prim.Bilinear(1);
+    prim.Coord(0);
+}
+
+void DrawBox(float x, float y, float w, float h, const std::array<std::uint8_t, 4> &color) {
+    mgCDrawPrim prim;
+    Prepare(prim, nullptr);
+    prim.Begin(MG_PRIM_SPRITE);
+    prim.Color(color[0], color[1], color[2], color[3]);
+    prim.Vertex(x, y, 0.0f);
+    prim.Vertex(x + w, y + h, 0.0f);
+    prim.End();
+}
+
+void DrawPicture(const Shape &shape) {
+    mgTexManager.ReloadTexture(shape.block, static_cast<sceVif1Packet *>(nullptr));
+    std::string name = shape.text;
+    mgCTexture *texture = mgTexManager.GetTexture(name.data(), -1);
+    if (texture == nullptr) {
+        return;
+    }
+    mgCDrawPrim prim;
+    Prepare(prim, texture);
+    prim.Begin(MG_PRIM_SPRITE);
+    prim.Texture(texture);
+    prim.Color(shape.color[0], shape.color[1], shape.color[2], shape.color[3]);
+    prim.TextureCrd(static_cast<int>(shape.cut[0]), static_cast<int>(shape.cut[1]));
+    prim.Vertex(shape.x, shape.y, 0.0f);
+    prim.TextureCrd(static_cast<int>(shape.cut[0] + shape.cut[2]), static_cast<int>(shape.cut[1] + shape.cut[3]));
+    prim.Vertex(shape.x + shape.w, shape.y + shape.h, 0.0f);
+    prim.End();
+}
+
+void DrawText(const Shape &shape) {
+    CFont font = FontOf(shape.size);
+    font.SetFuchi(FUCHI_SHADOW_BLACK);
+    font.SetColor(shape.color[0], shape.color[1], shape.color[2], shape.color[3]);
+    std::string line = shape.text;
+    font.DrawDirect(line.data(), static_cast<int>(std::lround(shape.x)), static_cast<int>(std::lround(shape.y)));
+}
+
+// An arrow, in rows from its tip down.
+void DrawPointer() {
+    constexpr int kRows = 11;
+    for (const auto &[inset, color] : {
+             std::pair{0.0f, std::array<std::uint8_t, 4>{0, 0, 0, 128}      },
+             std::pair{1.0f, std::array<std::uint8_t, 4>{128, 128, 128, 128}}
+    }) {
+        for (int row = 0; row < kRows; ++row) {
+            const float width = (static_cast<float>(row) + 1.0f) * 0.75f - 1.6f * inset;
+            if (width > 0.0f && static_cast<float>(row) + inset < kRows) {
+                DrawBox(pointer_x + 0.8f * inset, pointer_y + static_cast<float>(row) + 0.5f * inset, width, 1.0f, color);
+            }
+        }
+    }
+}
+
+} // namespace
+
+bool Open() { return open; }
+
+void Draw() {
+    for (const Shape &shape : shapes) {
+        switch (shape.kind) {
+            case Shape::Kind::Box:
+                DrawBox(shape.x, shape.y, shape.w, shape.h, shape.color);
+                break;
+            case Shape::Kind::Text:
+                DrawText(shape);
+                break;
+            case Shape::Kind::Picture:
+                DrawPicture(shape);
+                break;
+        }
+    }
+    if (open) {
+        MouseSetPointerCursor(true);
+        DrawPointer();
+    }
+}
+
+void Reset() {
+    shapes.clear();
+    if (typing) {
+        typing = false;
+        InputSetTextEntry(false);
+    }
+    if (open) {
+        open = false;
+        InputSetMenuMouse(false);
+        MouseSetPointerCursor(false);
+        Recording &player = Player();
+        player.channel.Close();
+        player.track = nullptr;
+    }
+}
+
+std::optional<std::string> TakeStage(std::string_view map) {
+    if (stage_map != map) {
+        return std::nullopt;
+    }
+    stage_map.clear();
+    std::string script = std::exchange(stage_script, {});
+    return script.empty() ? std::nullopt : std::optional(std::move(script));
+}
+
+bool FileNameAllowed(std::string_view name) {
+    if (name.empty() || name.size() > 120 || name.front() == '/' || name.back() == '/' || name.find("//") != std::string_view::npos) {
+        return false;
+    }
+    bool first = true; // Of a folder or the file: no dot there, so no "..", and no space.
+    for (const char letter : name) {
+        const bool plain = (letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z') || (letter >= '0' && letter <= '9') ||
+                           letter == '_' || letter == '-';
+        if (!(plain || letter == '/' || (!first && (letter == ' ' || letter == '.')))) {
+            return false;
+        }
+        first = letter == '/';
+    }
+    return true;
+}
+
+void Register(lua_State *lua) {
+    constexpr std::pair<const char *, lua_CFunction> functions[] = {
+        {"open",     UiOpen    },
+        {"input",    UiInput   },
+        {"typing",   UiTyping  },
+        {"key",      UiKey     },
+        {"clear",    UiClear   },
+        {"box",      UiBox     },
+        {"text",     UiText    },
+        {"width",    UiWidth   },
+        {"picture",  UiPicture },
+        {"project",  UiProject },
+        {"hit",      UiHit     },
+        {"maps",     UiMaps    },
+        {"stage",    UiStage   },
+        {"keep",     UiKeep    },
+        {"kept",     UiKept    },
+        {"save",     UiSave    },
+        {"load",     UiLoad    },
+        {"files",    UiFiles   },
+        {"motions",  UiMotions },
+        {"bones",    UiBones   },
+        {"song",     UiSong    },
+        {"play",     UiPlay    },
+        {"playing",  UiPlaying },
+        {"loudness", UiLoudness},
+    };
+    lua_createtable(lua, 0, static_cast<int>(std::size(functions)));
+    for (const auto &[name, function] : functions) {
+        lua_pushcfunction(lua, function, name);
+        lua_setfield(lua, -2, name);
+    }
+    lua_setreadonly(lua, -1, 1);
+    lua_setglobal(lua, "fnfui");
+}
+
+} // namespace dc2::fnf::editor

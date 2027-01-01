@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "event_func.hpp"
+#include "fnf_editor.hpp"
 #include "mglib.hpp"
 #include "options/rows.hpp"
 #include "platform/audio.hpp"
@@ -100,6 +101,7 @@ void Finish() {
 void Reset() {
     Finish();
     Blackout(false);
+    editor::Reset();
     sharp.fill(false);
 }
 

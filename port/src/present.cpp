@@ -16,6 +16,7 @@
 #include "camera_fixed.hpp"
 #include "exitcodes.hpp"
 #include "fnf.hpp"
+#include "fnf_editor.hpp"
 #include "gfx/displaylist.hpp"
 #include "gfx/gfx.hpp"
 #include "log/log.hpp"
@@ -414,7 +415,7 @@ const gfx::DisplayList *DisplayOverlayList() {
         }
         InputPoll();
     }
-    MouseSetPointerCursor(MenuMousePointerVisible());
+    MouseSetPointerCursor(MenuMousePointerVisible() || dc2::fnf::editor::Open());
     if (!overlay.on && !MenuMousePointerVisible()) {
         return nullptr;
     }
@@ -524,7 +525,7 @@ void RepublishMouse() {
     }
     InputPoll();
     const bool pointer = MenuMousePointerVisible();
-    MouseSetPointerCursor(pointer);
+    MouseSetPointerCursor(pointer || dc2::fnf::editor::Open());
     gfx::DisplayListRef overlay_list;
     if (overlay.on || pointer) {
         // Recording shares the renderer's state with the worker's display frames.
@@ -1252,7 +1253,7 @@ TickPublication PrepareTick(int start, int frames, bool canonical_endpoint_allow
     TickPublication tick;
     // The game thread records the host overlay and reads the mouse, as DisplayOverlayList does for a display.
     tick.pointer = MenuMousePointerVisible();
-    MouseSetPointerCursor(tick.pointer);
+    MouseSetPointerCursor(tick.pointer || dc2::fnf::editor::Open());
     if (overlay.on || tick.pointer) {
         tick.overlay = RecordHostOverlay(overlay.on);
     }

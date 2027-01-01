@@ -5,6 +5,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "character.hpp"
 #include "mg_memory.hpp"
@@ -205,6 +206,21 @@ std::string MapPath(std::string_view name);
  *
  */
 int ChooseMap(std::string_view name);
+
+/**
+ * What a list of maps shows of one.
+ */
+struct MapEntry {
+    std::string name;         /**< File name of the map. */
+    std::string title;        /**< Name shown to the player, in the game's own encoding, or empty. */
+    int         type = 0;     /**< Kind of map. @see MapType */
+    int         category = 0; /**< Category of the map selection screen. @see MapSelType */
+};
+
+/**
+ * Returns the maps of the game's table, in its order.
+ */
+std::vector<MapEntry> MapTable();
 
 } // namespace dc2::world
 

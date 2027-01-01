@@ -10,6 +10,7 @@
 #include "dataread.hpp"
 #include "editmap.hpp"
 #include "event.hpp"
+#include "fnf_editor.hpp"
 #include "log/game_output.hpp"
 #include "mainloop.hpp"
 #include "mapjump.hpp"
@@ -383,7 +384,9 @@ void LoadMapScript(char *map_name) {
     if (map_name == nullptr) {
         return;
     }
-    std::string script = dc2::world::MapPath(map_name) + ".stb";
+    // An editor or a song of the FNF datapack can take a map over for one visit.
+    const auto  stage = dc2::fnf::editor::TakeStage(map_name);
+    std::string script = stage.value_or(dc2::world::MapPath(map_name)) + ".stb";
     LoadScript(script);
     now_script_file = std::move(script);
 }

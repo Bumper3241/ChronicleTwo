@@ -36,6 +36,7 @@
 #include "event_func.hpp"
 #include "eventsprite.hpp"
 #include "fnf.hpp"
+#include "fnf_editor.hpp"
 #include "gaiji.hpp"
 #include "gamedata.hpp"
 #include "gamepad.hpp"
@@ -3306,6 +3307,7 @@ void EdEventDraw() {
         EventSprite2[sprite_no].NormalDraw();
     }
 
+    dc2::fnf::editor::Draw();
     EventScreenEffect.Draw();
     DrawMenuDl(0x80);
     DrawDownLoadAnaunce();

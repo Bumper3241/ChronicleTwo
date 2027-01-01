@@ -320,6 +320,17 @@ int dc2::world::ChooseMap(std::string_view name) {
     return map_no;
 }
 
+std::vector<dc2::world::MapEntry> dc2::world::MapTable() {
+    std::vector<MapEntry> maps;
+    for (int map_no = 0; map_no < MapNameNum; ++map_no) {
+        const MAP_NAME_INFO *info = GetMapNameInfo(map_no);
+        if (info != nullptr && info->name != nullptr) {
+            maps.push_back({.name = info->name, .title = info->title != nullptr ? info->title : "", .type = info->type, .category = info->sel_type});
+        }
+    }
+    return maps;
+}
+
 int SearchMapNo(char *name) {
     struct {
         int   no;
