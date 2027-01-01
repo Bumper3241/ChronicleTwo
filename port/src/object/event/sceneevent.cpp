@@ -5,6 +5,7 @@
 
 #include "collision.hpp"
 #include "fnf.hpp"
+#include "fnf_editor.hpp"
 #include "funcpoint.hpp"
 #include "log/game_output.hpp"
 #include "map.hpp"
@@ -94,6 +95,9 @@ void CScene::UpDateMapInfo() {
             mgFogEnable(0);
             mgSetBackGround(0.0f, 0.0f, 0.0f, 128.0f);
         } else {
+            if (dc2::fnf::editor::ClearAir()) {
+                mgFogEnable(0);
+            }
             mgSetBackGround(lighting->bg_color);
         }
     }

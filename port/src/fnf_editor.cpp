@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <list>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -21,11 +22,13 @@
 #include "audio/mixer.hpp"
 #include "audio/pcm.hpp"
 #include "audio/stream.hpp"
+#include "audio_assets.hpp"
 #include "character.hpp"
 #include "drawwin.hpp"
 #include "event.hpp"
 #include "font.hpp"
 #include "gameutil.hpp"
+#include "log/log.hpp"
 #include "map.hpp"
 #include "mapparts.hpp"
 #include "mapselect.hpp"
@@ -45,10 +48,13 @@
 #include "platform/legacy_encoding.hpp"
 #include "platform/mouse.hpp"
 #include "platform/paths.hpp"
+#include "platform/ttffont.hpp"
 #include "platform/window.hpp"
 #include "render/renderer.hpp"
 #include "scenesnd.hpp"
 #include "scenevillager.hpp"
+#include "text/lettering.hpp"
+#include "text/outline.hpp"
 #include "title.hpp"
 #include "vlgr_info.hpp"
 
@@ -87,6 +93,7 @@ struct Shape {
 
 bool                        open = false;
 bool                        typing = false;
+bool                        clear_air = false; // No fog.
 std::vector<Shape>          shapes;
 float                       pointer_x = 256.0f;
 float                       pointer_y = 240.0f;
@@ -806,19 +813,8 @@ int UiPieces(lua_State *lua) {
  */
 int UiFloor(lua_State *lua) {
     luaL_checktype(lua, 1, LUA_TTABLE);
-    CMap *map = EventScene != nullptr ? EventScene->GetMap(0) : nullptr;
-    if (map == nullptr || map->place_parts == nullptr) {
-        lua_pushinteger(lua, 0);
-        return 1;
-    }
-    // The pieces' own copies are kept here, apart from the map's memory, which has no room to lay them again and again.
-    constexpr int     kRoom = 0x40000; // Quadwords.
-    static u_long128 *room = nullptr;
-    static mgCMemory  memory;
-    map->ClearPlaceParts();
-    memory.stSetBuffer(ArenaRoot(&room, kRoom, "FnfFloor"), kRoom * kArenaHeadroom);
-    int       laid = 0;
-    const int wanted = std::min(lua_objlen(lua, 1), 300);
+    std::vector<FloorPiece> pieces;
+    const int               wanted = std::min(lua_objlen(lua, 1), 300);
     for (int i = 1; i <= wanted; ++i) {
         lua_rawgeti(lua, 1, i);
         if (lua_istable(lua, -1)) {
@@ -828,21 +824,26 @@ int UiFloor(lua_State *lua) {
                 lua_pop(lua, 1);
                 return std::isfinite(value) ? static_cast<float>(std::clamp(value, -1.0e5, 1.0e5)) : 0.0f;
             };
-            alignas(16) float place[4] = {number("x"), number("y"), number("z"), 1.0f};
-            alignas(16) float turn[4] = {0.0f, number("turn"), 0.0f, 1.0f};
-            alignas(16) float size[4] = {1.0f, 1.0f, 1.0f, 1.0f};
             lua_getfield(lua, -1, "name");
             std::string name = lua_isstring(lua, -1) != 0 ? lua_tostring(lua, -1) : "";
             lua_pop(lua, 1);
-            if (map->PlaceParts(name.data(), place, turn, size, &memory) != nullptr) {
-                ++laid;
-            }
+            pieces.push_back({std::move(name), number("x"), number("y"), number("z"), number("turn")});
         }
         lua_pop(lua, 1);
     }
-    map->PlacePartsEnd();
-    lua_pushinteger(lua, laid);
+    CMap *map = EventScene != nullptr ? EventScene->GetMap(0) : nullptr;
+    lua_pushinteger(lua, map != nullptr ? LayFloor(*map, pieces) : 0);
     return 1;
+}
+
+/**
+ *
+ * fnfui.clear_air: takes the map's fog away, or gives it back.
+ *
+ */
+int UiClearAir(lua_State *lua) {
+    clear_air = lua_toboolean(lua, 1) != 0;
+    return 0;
 }
 
 /**
@@ -854,16 +855,13 @@ int UiSong(lua_State *lua) {
     const std::string name = luaL_checkstring(lua, 1);
     Recording        &player = Player();
     if (player.name != name || player.track == nullptr) {
-        std::vector<std::uint8_t> bytes;
-        std::string               error;
+        std::string error;
         player.channel.Close();
         player.track = nullptr;
         player.name = name;
-        if (!datapacks::ReadFileBytes(std::filesystem::path(name), bytes)) {
-            return 0;
-        }
-        player.track = ::audio::LoadPcmTrack(bytes, std::filesystem::path(name).extension().string(), error);
+        player.track = LoadAudioTrack(name, error);
         if (player.track == nullptr || player.track->rate <= 0) {
+            CT_LOG_WARN(Audio, "fnf: {}: {}", name, error);
             player.track = nullptr;
             return 0;
         }
@@ -984,7 +982,8 @@ const Image &ImageOf(const std::string &name) {
     std::vector<std::uint8_t> bytes;
     std::vector<std::uint8_t> pixels;
     std::string               error;
-    if (!datapacks::ReadFileBytes(std::filesystem::path(name), bytes) || !datapacks::DecodePng(bytes, image.width, image.height, pixels, error)) {
+    const auto                file = datapacks::Asset(std::filesystem::path(name));
+    if (!file || !datapacks::ReadFileBytes(*file, bytes) || !datapacks::DecodePng(bytes, image.width, image.height, pixels, error)) {
         return image;
     }
     gfx::TextureDesc desc;
@@ -1029,6 +1028,177 @@ int UiImage(lua_State *lua) {
     lua_pushnumber(lua, image.width);
     lua_pushnumber(lua, image.height);
     return 2;
+}
+
+/**
+ * A line of text in a font of the user's own, drawn once for the window's size: the letters, and their black rim.
+ */
+struct Letters {
+    std::string        key;
+    gfx::TextureHandle letters = gfx::kNullTexture;
+    gfx::TextureHandle rim = gfx::kNullTexture;
+    int                width = 0; // Of both pictures, in the window's pixels.
+    int                height = 0;
+    int                left = 0; // From the pen to the pictures' left edge, and from the baseline to their top.
+    int                top = 0;
+    float              advance = 0; // How far the text goes, in the window's pixels.
+};
+
+const ttffont::Face *FontOf(const std::string &name) {
+    static std::map<std::string, ttffont::Face> faces;
+    const auto [found, added] = faces.try_emplace(name);
+    const auto      file = Folder() / "fonts" / (name + ".ttf");
+    std::error_code error;
+    if (added && std::filesystem::is_regular_file(file, error) && !found->second.Load(file)) {
+        CT_LOG_WARN(Script, "fnf: {} is not a font that can be used", file.string());
+    }
+    return found->second.Loaded() ? &found->second : nullptr;
+}
+
+gfx::TextureHandle AlphaPicture(const std::vector<std::uint8_t> &alpha, int width, int height) {
+    std::vector<std::uint8_t> pixels(alpha.size() * 4, 255);
+    for (std::size_t i = 0; i < alpha.size(); ++i) {
+        pixels[i * 4 + 3] = alpha[i];
+    }
+    gfx::TextureDesc desc;
+    desc.width = static_cast<std::uint32_t>(width);
+    desc.height = static_cast<std::uint32_t>(height);
+    const gfx::TextureHandle texture = gfx::CreateTexture(desc);
+    if (texture != gfx::kNullTexture) {
+        gfx::UpdateTextureNow(texture, 0, 0, 0, desc.width, desc.height, pixels.data());
+    }
+    return texture;
+}
+
+// em and rim are in the window's pixels.
+const Letters *LettersOf(const std::string &font, const std::string &text, float em, float rim) {
+    static std::list<Letters> made; // The last one used first.
+    std::string               key = font + "|" + std::to_string(em) + "|" + text;
+    for (auto one = made.begin(); one != made.end(); ++one) {
+        if (one->key == key) {
+            made.splice(made.begin(), made, one);
+            return &made.front();
+        }
+    }
+    const ttffont::Face *face = FontOf(font);
+    if (face == nullptr || !mgPortRendererReady()) {
+        return nullptr;
+    }
+
+    struct Mark {
+        std::vector<unsigned char> alpha;
+        int                        x = 0;
+        int                        y = 0;
+        int                        width = 0;
+        int                        height = 0;
+    };
+
+    std::vector<Mark> marks;
+    float             pen = 0;
+    int               left = 0;
+    int               top = 0;
+    int               right = 1;
+    int               low = 1;
+    for (std::size_t at = 0; at < text.size();) {
+        const char32_t letter = text::NextCharacter(text, at);
+        float          advance = 0.5f;
+        face->GetAdvance(letter, advance);
+        Mark        mark;
+        const float whole = std::floor(pen);
+        if (letter != U' ' && face->RenderGlyph(letter, em, em, pen - whole, 0.0f, mark.alpha, mark.width, mark.height, mark.x, mark.y) &&
+            mark.width > 0 && mark.height > 0) {
+            mark.x += static_cast<int>(whole);
+            left = std::min(left, mark.x);
+            top = std::min(top, mark.y);
+            right = std::max(right, mark.x + mark.width);
+            low = std::max(low, mark.y + mark.height);
+            marks.push_back(std::move(mark));
+        }
+        pen += advance * em;
+    }
+    const int                 width = std::min(right - left, 4096);
+    const int                 height = std::min(low - top, 1024);
+    std::vector<std::uint8_t> alpha(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
+    for (const Mark &mark : marks) {
+        for (int y = 0; y < mark.height; ++y) {
+            for (int x = 0; x < mark.width; ++x) {
+                const int to_x = mark.x - left + x;
+                const int to_y = mark.y - top + y;
+                if (to_x < width && to_y < height) {
+                    auto &pixel = alpha[static_cast<std::size_t>(to_y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(to_x)];
+                    pixel = std::max(pixel, mark.alpha[static_cast<std::size_t>(y) * static_cast<std::size_t>(mark.width) + static_cast<std::size_t>(x)]);
+                }
+            }
+        }
+    }
+    // The letters are put in the middle of a picture of the rim's size, so that both go in the same place.
+    const text::OutlineImage  around = text::OutlineRimOf(alpha, width, height, 1.0f, 1.0f, std::max(rim, 0.5f));
+    const int                 wide = width + around.margin_x * 2;
+    const int                 tall = height + around.margin_y * 2;
+    std::vector<std::uint8_t> letters(static_cast<std::size_t>(wide) * static_cast<std::size_t>(tall));
+    for (int y = 0; y < height; ++y) {
+        std::copy_n(alpha.begin() + static_cast<std::ptrdiff_t>(y) * width, width,
+                    letters.begin() + static_cast<std::ptrdiff_t>(y + around.margin_y) * wide + around.margin_x);
+    }
+    if (made.size() >= 48) {
+        gfx::DestroyTexture(made.back().letters);
+        gfx::DestroyTexture(made.back().rim);
+        made.pop_back();
+    }
+    Letters &one = made.emplace_front();
+    one.key = std::move(key);
+    one.width = wide;
+    one.height = tall;
+    one.left = left - around.margin_x;
+    one.top = top - around.margin_y;
+    one.advance = pen;
+    if (!marks.empty()) {
+        one.letters = AlphaPicture(letters, wide, tall);
+        one.rim = AlphaPicture(around.alpha, wide, tall);
+    }
+    return &one;
+}
+
+/**
+ *
+ * fnfui.letters: a text in one of the fonts in the editor's own fonts folder, by the font's name, the text, where its pen
+ * starts and its baseline is, its size in rows, red, green, blue and opacity, and how thick its black rim is in rows.
+ * Returns its width, or nothing when there is no such font.
+ *
+ */
+int UiLetters(lua_State *lua) {
+    const std::string font = NameOf(lua, 1);
+    const std::string text = luaL_checkstring(lua, 2);
+    const float       x = NumberOf(lua, 3);
+    const float       base = NumberOf(lua, 4);
+    if (!mgPortRendererReady()) {
+        return 0;
+    }
+    const auto     mapping = gfx::GetUiMapping(gfx::kMainTarget);
+    const float    across = mapping.scale_x > 0 ? mapping.scale_x : 1.0f;
+    const float    down = mapping.scale_y > 0 ? mapping.scale_y : 1.0f;
+    const float    em = std::clamp(NumberOf(lua, 5) * down, 6.0f, 256.0f);
+    const Letters *letters = LettersOf(font, text, em, NumberOf(lua, 10) * down);
+    if (letters == nullptr) {
+        return 0;
+    }
+    Shape shape;
+    shape.kind = Shape::Kind::Image;
+    shape.cut = {0.0f, 0.0f, static_cast<float>(letters->width), static_cast<float>(letters->height)};
+    shape.x = x + static_cast<float>(letters->left) / across;
+    shape.y = base + static_cast<float>(letters->top) / down;
+    shape.w = static_cast<float>(letters->width) / across;
+    shape.h = static_cast<float>(letters->height) / down;
+    if (letters->letters != gfx::kNullTexture && letters->rim != gfx::kNullTexture) {
+        shape.image = letters->rim;
+        shape.color = {0, 0, 0, ColorOf(lua, 9, 255)};
+        Add(Shape(shape));
+        shape.image = letters->letters;
+        shape.color = {ColorOf(lua, 6, 255), ColorOf(lua, 7, 255), ColorOf(lua, 8, 255), ColorOf(lua, 9, 255)};
+        Add(std::move(shape));
+    }
+    lua_pushnumber(lua, letters->advance / across);
+    return 1;
 }
 
 void Prepare(mgCDrawPrim &prim, mgCTexture *texture) {
@@ -1208,7 +1378,43 @@ void DrawPointer() {
 
 } // namespace
 
+int LayFloor(CMap &map, std::span<const FloorPiece> pieces) {
+    if (map.place_parts == nullptr) {
+        return 0;
+    }
+    // The pieces' own copies are kept here, apart from the map's memory, which has no room to lay them again and again.
+    constexpr int     kRoom = 0x40000; // Quadwords.
+    static u_long128 *room = nullptr;
+    static mgCMemory  memory;
+    map.ClearPlaceParts();
+    memory.stSetBuffer(ArenaRoot(&room, kRoom, "FnfFloor"), kRoom * kArenaHeadroom);
+    int laid = 0;
+    for (const FloorPiece &piece : pieces) {
+        alignas(16) float place[4] = {piece.x, piece.y, piece.z, 1.0f};
+        alignas(16) float turn[4] = {0.0f, piece.turn, 0.0f, 1.0f};
+        alignas(16) float size[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+        std::string       name = piece.name;
+        CMapParts        *part = map.PlaceParts(name.data(), place, turn, size, &memory);
+        if (part == nullptr) {
+            CT_LOG_WARN(Script, "fnf: the piece {} could not be laid", name);
+            continue;
+        }
+        // A dungeon only shows what is near the player; a stage is looked at from anywhere.
+        part->far_dist = -1.0f;
+        part->fade = 0;
+        for (CList<CMapPiece> *one = part->piece_list; one != nullptr; one = one->next) {
+            one->data.far_dist = -1.0f;
+            one->data.fade = 0;
+        }
+        ++laid;
+    }
+    map.PlacePartsEnd();
+    return laid;
+}
+
 bool Open() { return open; }
+
+bool ClearAir() { return clear_air; }
 
 bool Unlocked() { return ConfigGet().debug_mode || MasterDebugModeOn != 0; }
 
@@ -1240,6 +1446,7 @@ void Draw() {
 
 void Reset() {
     shapes.clear();
+    clear_air = false;
     if (typing) {
         typing = false;
         InputSetTextEntry(false);
@@ -1281,37 +1488,39 @@ bool FileNameAllowed(std::string_view name) {
 
 void Register(lua_State *lua) {
     constexpr std::pair<const char *, lua_CFunction> functions[] = {
-        {"open",     UiOpen    },
-        {"input",    UiInput   },
-        {"typing",   UiTyping  },
-        {"key",      UiKey     },
-        {"clear",    UiClear   },
-        {"box",      UiBox     },
-        {"text",     UiText    },
-        {"width",    UiWidth   },
-        {"picture",  UiPicture },
-        {"image",    UiImage   },
-        {"frame",    UiFrame   },
-        {"debug",    UiDebug   },
-        {"people",   UiPeople  },
-        {"person",   UiPerson  },
-        {"pieces",   UiPieces  },
-        {"floor",    UiFloor   },
-        {"project",  UiProject },
-        {"hit",      UiHit     },
-        {"maps",     UiMaps    },
-        {"stage",    UiStage   },
-        {"keep",     UiKeep    },
-        {"kept",     UiKept    },
-        {"save",     UiSave    },
-        {"load",     UiLoad    },
-        {"files",    UiFiles   },
-        {"motions",  UiMotions },
-        {"bones",    UiBones   },
-        {"song",     UiSong    },
-        {"play",     UiPlay    },
-        {"playing",  UiPlaying },
-        {"loudness", UiLoudness},
+        {"open",      UiOpen    },
+        {"input",     UiInput   },
+        {"typing",    UiTyping  },
+        {"key",       UiKey     },
+        {"clear",     UiClear   },
+        {"box",       UiBox     },
+        {"text",      UiText    },
+        {"width",     UiWidth   },
+        {"picture",   UiPicture },
+        {"image",     UiImage   },
+        {"frame",     UiFrame   },
+        {"debug",     UiDebug   },
+        {"people",    UiPeople  },
+        {"person",    UiPerson  },
+        {"pieces",    UiPieces  },
+        {"floor",     UiFloor   },
+        {"clear_air", UiClearAir},
+        {"letters",   UiLetters },
+        {"project",   UiProject },
+        {"hit",       UiHit     },
+        {"maps",      UiMaps    },
+        {"stage",     UiStage   },
+        {"keep",      UiKeep    },
+        {"kept",      UiKept    },
+        {"save",      UiSave    },
+        {"load",      UiLoad    },
+        {"files",     UiFiles   },
+        {"motions",   UiMotions },
+        {"bones",     UiBones   },
+        {"song",      UiSong    },
+        {"play",      UiPlay    },
+        {"playing",   UiPlaying },
+        {"loudness",  UiLoudness},
     };
     lua_createtable(lua, 0, static_cast<int>(std::size(functions)));
     for (const auto &[name, function] : functions) {

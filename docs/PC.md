@@ -834,7 +834,8 @@ The `fnf` datapack's Chart and Scene Editor is a script, made with the global `f
 mouse pointer, typing, boxes, pictures and text above the event's sprites, a character's motions and bones, a line against the
 map's collision, and recordings that play from any point. It can show or hide the people that the game has put on a map, and
 lay a dungeon floor from the map's own pieces, which are kept in an arena of their own so that they can be laid again and
-again. While it is open, Start does not pause. It keeps its files in `fnf/` beside the data and datapacks folders, one JSON
+again. Such pieces have no far distance, as they are looked at from afar, and a scene can do without the map's fog. Lyrics are
+set in `fnf/fonts/lyrics.ttf` when there is one. While it is open, Start does not pause. It keeps its files in `fnf/` beside the data and datapacks folders, one JSON
 file for each song's scene in `fnf/scenes/` and for its chart in `fnf/charts/`, and runs its own script on any town or interior
 map for one visit in place of the map's own. The song list offers it while `game.debug_mode` is on. `fnfhost.film` plays an
 `.mp4` of a datapack or the game behind a song's sprites (`port/src/fnf_video.cpp`), at the time the song gives. Songs can also give the picture a look (`port/src/fnf_screen.cpp`), such as a television's glass: a copy of the scene is
