@@ -830,12 +830,14 @@ Writes are atomic: the file is written as `config.json.tmp` and renamed over `co
 | `fnf.keys` | object | D F J K and the arrows, R | `left`, `down`, `up`, `right`, `reset` | keys of each FNF lane and of the reset button, apart from `input.bindings`; FNF SETTINGS on the Options screen (Triangle) rebinds them while the `fnf` datapack is enabled |
 | `fnf.buttons` | object | d-pad and face buttons | `left`, `down`, `up`, `right`, `reset` | controller buttons of each FNF lane and of the reset button, which has none at first |
 
-The `fnf` datapack's FNF Debug is a script, made with the global `fnfui` table (`port/src/fnf_editor.cpp`): a mouse
-pointer, typing, boxes and text above the event's sprites, a character's motions and bones, a line against the map's
-collision, and recordings that play from any point. While it is open, Start does not pause. It keeps its files in `fnf/`
-beside the data and datapacks folders, one JSON file for each song's scene in `fnf/scenes/`, and runs its own script on any
-town or interior map for one visit in place of the map's own. The song list offers it while `game.debug_mode`
-is on. Songs can also give the picture a look (`port/src/fnf_screen.cpp`), such as a television's glass: a copy of the scene is
+The `fnf` datapack's Chart and Scene Editor is a script, made with the global `fnfui` table (`port/src/fnf_editor.cpp`): a
+mouse pointer, typing, boxes, pictures and text above the event's sprites, a character's motions and bones, a line against the
+map's collision, and recordings that play from any point. It can show or hide the people that the game has put on a map, and
+lay a dungeon floor from the map's own pieces, which are kept in an arena of their own so that they can be laid again and
+again. While it is open, Start does not pause. It keeps its files in `fnf/` beside the data and datapacks folders, one JSON
+file for each song's scene in `fnf/scenes/` and for its chart in `fnf/charts/`, and runs its own script on any town or interior
+map for one visit in place of the map's own. The song list offers it while `game.debug_mode` is on. `fnfhost.film` plays an
+`.mp4` of a datapack or the game behind a song's sprites (`port/src/fnf_video.cpp`), at the time the song gives. Songs can also give the picture a look (`port/src/fnf_screen.cpp`), such as a television's glass: a copy of the scene is
 drawn bent and with its colours apart under the sprites, and the sprites are bent as they are drawn, so they still slide
 between ticks.
 
@@ -2032,7 +2034,7 @@ well, centred where the painted lines are on the atlas's row 37. The draw's colo
 shadow pass, the greyed locked buttons and the fades look as they did. The original text font keeps the
 paintings.
 
-The extras menu's FNF Freeplay button has no painting, so `DrawTitleButton` letters it with either font. With the
+The extras menu's FNF Debug button, which needs `game.debug_mode`, has no painting, so `DrawTitleButton` letters it with either font. With the
 original one it is rendered at a pixel a texel and stretched, as soft as the paintings beside it.
 
 The lettering itself (`dc2::text::DrawLettering`, `port/src/text/lettering.cpp`) is shared with the pause menu's: UTF-8 text in a

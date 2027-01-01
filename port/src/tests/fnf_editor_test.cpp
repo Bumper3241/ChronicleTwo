@@ -4,10 +4,13 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <utility>
 
 #include "fnf_editor.hpp"
 #include "fnf_screen.hpp"
@@ -80,21 +83,48 @@ TEST(FnfEditor, OnlyTheNamedMapTakesItsScript) {
     EXPECT_EQ(dc2::fnf::editor::TakeStage("s01"), std::nullopt);
 }
 
-TEST(FnfScreen, TheGlassBendsTheCornersInAndLeavesTheMiddle) {
+// The tvcrt shader's own words: which part of the picture a place of the screen shows, both from 0 to 1.
+std::pair<float, float> Tvcrt(float u, float v) {
+    u = (u - 0.5f) * 2.0f * 1.1f;
+    v = (v - 0.5f) * 2.0f * 1.1f;
+    u *= 1.0f + std::pow(std::abs(v) / 5.0f, 2.0f);
+    v *= 1.0f + std::pow(std::abs(u) / 4.0f, 2.0f);
+    return {(u / 2.0f + 0.5f) * 0.92f + 0.04f, (v / 2.0f + 0.5f) * 0.92f + 0.04f};
+}
+
+TEST(FnfScreen, TheGlassIsTheShadersOwn) {
     using namespace dc2::fnf::screen;
-    const Point middle = Bulge({.x = 0.0f, .y = 0.0f}, 1.0f);
-    EXPECT_FLOAT_EQ(middle.x, 0.0f);
-    EXPECT_FLOAT_EQ(middle.y, 0.0f);
-    const Point side = Bulge({.x = 1.0f, .y = 0.0f}, 1.0f);
-    EXPECT_FLOAT_EQ(side.x, 1.0f);
-    const Point corner = Bulge({.x = 1.0f, .y = -1.0f}, 1.0f);
-    EXPECT_LT(corner.x, 0.95f);
-    EXPECT_GT(corner.y, -0.95f);
-    const Point flat = Bulge({.x = 1.0f, .y = -1.0f}, 0.0f);
-    EXPECT_FLOAT_EQ(flat.x, 1.0f);
-    EXPECT_FLOAT_EQ(Shade({.x = 0.0f, .y = 0.0f}, 1.0f), 1.0f);
-    EXPECT_NEAR(Shade({.x = 1.0f, .y = 1.0f}, 1.0f), 0.0f, 0.001f);
-    EXPECT_FLOAT_EQ(Shade({.x = 1.0f, .y = 1.0f}, 0.0f), 1.0f);
+    for (const float x : {-1.0f, -0.6f, 0.0f, 0.3f, 1.0f}) {
+        for (const float y : {-1.0f, -0.2f, 0.0f, 0.7f, 1.0f}) {
+            const Point seen = Bulge({.x = x, .y = y}, 1.0f);
+            const auto [u, v] = Tvcrt((seen.x + 1.0f) / 2.0f, (seen.y + 1.0f) / 2.0f);
+            EXPECT_NEAR(u, (x + 1.0f) / 2.0f, 0.0001f) << x << " " << y;
+            EXPECT_NEAR(v, (y + 1.0f) / 2.0f, 0.0001f) << x << " " << y;
+            const Point flat = Bulge({.x = x, .y = y}, 0.0f);
+            EXPECT_FLOAT_EQ(flat.x, x);
+            EXPECT_FLOAT_EQ(flat.y, y);
+        }
+    }
+    EXPECT_FLOAT_EQ(Shade({.x = 0.0f, .y = 0.0f}, 0.5f), 1.0f);
+    EXPECT_FLOAT_EQ(Shade({.x = 1.0f, .y = 1.0f}, 0.5f), 0.5f);
+}
+
+TEST(FnfScreen, TheNoiseIsSmoothAndBounded) {
+    using dc2::fnf::screen::SimplexNoise;
+    float low = 0.0f;
+    float high = 0.0f;
+    for (int i = 0; i < 20000; ++i) {
+        const float x = static_cast<float>(i) * 0.173f;
+        const float y = static_cast<float>(i % 211) * 0.391f;
+        const float here = SimplexNoise(x, y);
+        low = std::min(low, here);
+        high = std::max(high, here);
+        EXPECT_NEAR(SimplexNoise(x + 0.0005f, y), here, 0.02f);
+    }
+    EXPECT_GT(low, -1.05f);
+    EXPECT_LT(low, -0.7f);
+    EXPECT_LT(high, 1.05f);
+    EXPECT_GT(high, 0.7f);
 }
 
 } // namespace

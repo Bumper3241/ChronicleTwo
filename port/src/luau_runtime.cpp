@@ -40,6 +40,7 @@
 #include "fnf.hpp"
 #include "fnf_editor.hpp"
 #include "fnf_screen.hpp"
+#include "fnf_video.hpp"
 #include "log/game_output.hpp"
 #include "log/log.hpp"
 #include "luau_bindings.hpp"
@@ -1570,10 +1571,18 @@ int FnfLook(lua_State *lua) {
         constexpr std::pair<const char *, float Look::*> parts[] = {
             {"curve",     &Look::curve    },
             {"fringe",    &Look::fringe   },
-            {"scanlines", &Look::scanlines},
-            {"roll",      &Look::roll     },
             {"vignette",  &Look::vignette },
+            {"scanlines", &Look::scanlines},
+            {"lines",     &Look::lines    },
+            {"scroll",    &Look::scroll   },
             {"flicker",   &Look::flicker  },
+            {"red",       &Look::red      },
+            {"green",     &Look::green    },
+            {"blue",      &Look::blue     },
+            {"fuzz",      &Look::fuzz     },
+            {"static",    &Look::snow     },
+            {"grain",     &Look::grain    },
+            {"roll",      &Look::roll     },
             {"noise",     &Look::noise    },
             {"tear",      &Look::tear     },
             {"wobble",    &Look::wobble   },
@@ -1583,13 +1592,24 @@ int FnfLook(lua_State *lua) {
             lua_getfield(lua, 2, name);
             const double value = lua_tonumber(lua, -1);
             if (lua_isnumber(lua, -1) != 0 && std::isfinite(value)) {
-                (*look).*part = static_cast<float>(std::clamp(value, 0.0, 20.0));
+                (*look).*part = static_cast<float>(std::clamp(value, -500.0, 500.0));
             }
             lua_pop(lua, 1);
         }
     }
     Set(layer == "all" ? Layer::All : Layer::Scene, look);
     return 0;
+}
+
+/**
+ *
+ * fnfhost.film: shows an MP4 behind the sprites as it is at a time in milliseconds, by its path, or takes it away without
+ * one. Called each tick. Returns whether there is one.
+ *
+ */
+int FnfFilm(lua_State *lua) {
+    lua_pushboolean(lua, dc2::fnf::film::Show(luaL_optstring(lua, 1, ""), luaL_optnumber(lua, 2, 0.0)) ? 1 : 0);
+    return 1;
 }
 
 /**
@@ -1625,6 +1645,7 @@ void RegisterFnfHost(lua_State *lua) {
         {"opacity",  FnfOpacity },
         {"hud",      FnfHud     },
         {"look",     FnfLook    },
+        {"film",     FnfFilm    },
     };
     lua_createtable(lua, 0, static_cast<int>(std::size(functions)) + 1);
     for (const auto &[name, function] : functions) {

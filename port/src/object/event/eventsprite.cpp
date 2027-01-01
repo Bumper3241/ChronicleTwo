@@ -422,7 +422,8 @@ void CEventSprite2::Draw() {
     float height = put_h * scale_y;
 
     // A song can fade its arrows and score, and show them on a bent screen.
-    float      tint[4] = {color[0], color[1], color[2], color[3] * dc2::fnf::HudOpacity()};
+    const auto light = dc2::fnf::screen::Tint();
+    float      tint[4] = {color[0] * light[0], color[1] * light[1], color[2] * light[2], color[3] * dc2::fnf::HudOpacity()};
     const auto corner = [&](float x, float y) {
         dc2::fnf::screen::Point place{.x = pos[0] + x, .y = pos[1] + y};
         if (dc2::fnf::screen::Bends()) {
@@ -441,33 +442,36 @@ void CEventSprite2::Draw() {
             // its place and size, so a sliding one is drawn by its corners.
             // So is one that a bent screen bends.
             if (rot_z != 0.0f || gfx::CurrentInterp2D().key != 0 || dc2::fnf::screen::Bends()) {
-                float x0 = -width * cosf(rot_z) - -height * sinf(rot_z);
-                float y0 = -width * sinf(rot_z) + -height * cosf(rot_z);
-                float x1 = width * cosf(rot_z) - -height * sinf(rot_z);
-                float y1 = width * sinf(rot_z) + -height * cosf(rot_z);
-                float x2 = -width * cosf(rot_z) - height * sinf(rot_z);
-                float y2 = -width * sinf(rot_z) + height * cosf(rot_z);
-                float x3 = width * cosf(rot_z) - height * sinf(rot_z);
-                float y3 = width * sinf(rot_z) + height * cosf(rot_z);
+                // A long one, such as a hold's trail, bends along its length, in as many parts whatever its length is, as it
+                // only slides while they stay as many.
+                const bool  upright = std::abs(height) >= std::abs(width);
+                const int   parts = dc2::fnf::screen::Bends() && std::max(std::abs(width), std::abs(height)) > 20.0f ? 16 : 1;
+                const float turn_x = cosf(rot_z);
+                const float turn_y = sinf(rot_z);
                 prim.Begin(MG_PRIM_TRIANGLE_STRIP);
 
                 if (texture != nullptr) {
                     prim.Texture(texture);
-                    prim.Color(tint);
-                    prim.TextureCrd(uv_x, uv_y);
-                    corner(x0, y0);
-                    prim.TextureCrd(uv_x + uv_w, uv_y);
-                    corner(x1, y1);
-                    prim.TextureCrd(uv_x, uv_y + uv_h);
-                    corner(x2, y2);
-                    prim.TextureCrd(uv_x + uv_w, uv_y + uv_h);
-                    corner(x3, y3);
-                } else {
-                    prim.Color(tint);
-                    corner(x0, y0);
-                    corner(x1, y1);
-                    corner(x2, y2);
-                    corner(x3, y3);
+                }
+
+                prim.Color(tint);
+
+                for (int i = 0; i <= parts; i++) {
+                    const float along = static_cast<float>(i) / static_cast<float>(parts);
+
+                    for (const float across : {0.0f, 1.0f}) {
+                        const float right = upright ? across : along;
+                        const float down = upright ? along : across;
+                        const float x = (right * 2.0f - 1.0f) * width;
+                        const float y = (down * 2.0f - 1.0f) * height;
+
+                        if (texture != nullptr) {
+                            prim.TextureCrd4(static_cast<int>(std::lround((static_cast<float>(uv_x) + static_cast<float>(uv_w) * right) * 16.0f)),
+                                             static_cast<int>(std::lround((static_cast<float>(uv_y) + static_cast<float>(uv_h) * down) * 16.0f)));
+                        }
+
+                        corner(x * turn_x - y * turn_y, x * turn_y + y * turn_x);
+                    }
                 }
 
                 prim.End();

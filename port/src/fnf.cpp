@@ -11,6 +11,7 @@
 #include "event_func.hpp"
 #include "fnf_editor.hpp"
 #include "fnf_screen.hpp"
+#include "fnf_video.hpp"
 #include "mglib.hpp"
 #include "options/rows.hpp"
 #include "platform/audio.hpp"
@@ -109,6 +110,7 @@ void Reset() {
     Blackout(false);
     SetHudOpacity(1.0f);
     screen::Reset();
+    film::Reset();
     editor::Reset();
     sharp.fill(false);
 }

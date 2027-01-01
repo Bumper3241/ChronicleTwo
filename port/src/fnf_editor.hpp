@@ -18,6 +18,11 @@ namespace dc2::fnf::editor {
 bool Open();
 
 /**
+ * Reports whether the developer menu is unlocked, which these editors go with.
+ */
+bool Unlocked();
+
+/**
  * Draws what an editor put on the screen in this tick, above an event's sprites, and its pointer.
  */
 void Draw();

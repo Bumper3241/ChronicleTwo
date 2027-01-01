@@ -38,6 +38,7 @@
 #include "fnf.hpp"
 #include "fnf_editor.hpp"
 #include "fnf_screen.hpp"
+#include "fnf_video.hpp"
 #include "gaiji.hpp"
 #include "gamedata.hpp"
 #include "gamepad.hpp"
@@ -3303,6 +3304,7 @@ void EdEventDraw() {
     esMother.Step();
     esMother.Draw();
 
+    dc2::fnf::film::Draw();
     dc2::fnf::screen::Draw(dc2::fnf::screen::Layer::Scene);
 
     for (sprite_no = 0; sprite_no < EVENT_SPRITE2_NUM; sprite_no++) {

@@ -10,6 +10,7 @@
 
 #include "actionchara.hpp"
 #include "dataread.hpp"
+#include "fnf_editor.hpp"
 #include "gaiji.hpp"
 #include "gamepad.hpp"
 #include "hddinstall.hpp"
@@ -529,11 +530,12 @@ int CheckOmakeFlag() {
 
 /**
  *
- * Returns the extras that need no save on a memory card: FNF Freeplay while the fnf datapack is enabled.
+ * Returns the extras that need no save on a memory card: FNF Debug while the fnf datapack is enabled and the developer menu
+ * unlocked. It plays and edits every song, where players come to them in the game.
  *
  */
 static int FreeOmakeAttr() {
-    return datapacks::Resolve("scripts/lib/fnf.luau") ? OMAKE_ENABLE_FNF : 0;
+    return dc2::fnf::editor::Unlocked() && datapacks::Resolve("scripts/lib/fnf.luau") ? OMAKE_ENABLE_FNF : 0;
 }
 
 /**
@@ -937,7 +939,7 @@ int TitleLoop() {
             }
 
             if (result == TITLE_KEY_OMAKE && OmakeRowType(TitleInfo->omake_select) == OMAKE_TYPE_FNF) {
-                // Freeplay keeps no mini-game save, so it starts without the menu that asks for one.
+                // FNF Debug keeps no mini-game save, so it starts without the menu that asks for one.
                 dc2::memory::CopyTrackedBytes(&TitleInfo->config, &GetSaveData()->config, sizeof(SV_CONFIG_OPTION));
                 result = 0;
                 next_loop = 11;
@@ -1614,6 +1616,7 @@ static int TitleModeKey() {
         case TITLE_PHASE_MENU: {
             TitlePushStart_AlphaPlus = 0;
             int old_select = TitleInfo->select;
+            OmakePlayEnableAttr = (OmakePlayEnableAttr & ~OMAKE_ENABLE_FNF) | FreeOmakeAttr(); // The option may just have changed.
             CalcMenuAdd(&TitleInfo->title_alpha, -8.0f, 0.0f);
             CalcMenuAdd(&TitleInfo->menu_alpha, 12.0f, 128.0f);
             CalcMenuAdd(&TitleInfo->cursor_alpha, 12.0f, 128.0f);
@@ -1916,7 +1919,7 @@ void TitleModeDraw() {
         }
 
         if (OmakePlayEnableAttr & OMAKE_ENABLE_FNF) {
-            dc2::text::DrawTitleButton(prim, 151.0f, static_cast<float>(row_y[row]), "FNF Freeplay");
+            dc2::text::DrawTitleButton(prim, 151.0f, static_cast<float>(row_y[row]), "FNF Debug");
         }
 
         prim.End();

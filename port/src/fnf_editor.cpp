@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "arena_root.hpp"
 #include "audio/mixer.hpp"
 #include "audio/pcm.hpp"
 #include "audio/stream.hpp"
@@ -25,14 +26,19 @@
 #include "event.hpp"
 #include "font.hpp"
 #include "gameutil.hpp"
+#include "map.hpp"
+#include "mapparts.hpp"
 #include "mapselect.hpp"
 #include "menu_mouse.hpp"
 #include "mg_drawprim.hpp"
 #include "mg_frame.hpp"
+#include "mg_memory.hpp"
 #include "mg_texture.hpp"
 #include "mglib.hpp"
 #include "nd_meswin.hpp"
 #include "nlohmann/json.hpp"
+#include "npccfg.hpp"
+#include "platform/arena.hpp"
 #include "platform/config.hpp"
 #include "platform/datapacks.hpp"
 #include "platform/input.hpp"
@@ -42,7 +48,9 @@
 #include "platform/window.hpp"
 #include "render/renderer.hpp"
 #include "scenesnd.hpp"
+#include "scenevillager.hpp"
 #include "title.hpp"
+#include "vlgr_info.hpp"
 
 namespace dc2::fnf::editor {
 namespace {
@@ -685,6 +693,160 @@ int UiBones(lua_State *lua) {
 
 /**
  *
+ * fnfui.people: who the game itself has put on this map: each one's slot, number, model and name, where they stand and which
+ * way they face.
+ *
+ */
+int UiPeople(lua_State *lua) {
+    lua_newtable(lua);
+    if (EventScene == nullptr) {
+        return 1;
+    }
+    int at = 0;
+    for (int slot = SCENE_VILLAGER_SLOT_TOP; slot < SCENE_VILLAGER_SLOT_TOP + SCENE_VILLAGER_SLOT_NUM + SCENE_SUB_VILLAGER_SLOT_NUM; ++slot) {
+        CCharacter2 *character = EventScene->GetCharacter(slot);
+        if (character == nullptr) {
+            continue;
+        }
+        alignas(16) float place[4]{};
+        alignas(16) float turn[4]{};
+        character->GetPosition(place);
+        character->GetRotation(turn);
+        const int number = EventScene->GetCharaNo(slot);
+        // Party members keep their number from 1000 up while they stand in a town.
+        const int         known = number >= 1000 ? number - 1000 : number;
+        const std::string model = GetVillagerModelName(number).value_or(GetVillagerModelName(known).value_or(""));
+        const char       *name = GetNPCName(known);
+        lua_createtable(lua, 0, 9);
+        const auto value = [&](const char *field, double amount) {
+            lua_pushnumber(lua, amount);
+            lua_setfield(lua, -2, field);
+        };
+        value("slot", slot);
+        value("number", number);
+        value("x", place[0]);
+        value("y", place[1]);
+        value("z", place[2]);
+        value("turn", turn[1]);
+        lua_pushlstring(lua, model.data(), model.size());
+        lua_setfield(lua, -2, "model");
+        if (name != nullptr && name[0] != 0) {
+            PushReadable(lua, name);
+            lua_setfield(lua, -2, "name");
+        }
+        lua_pushboolean(lua, EventScene->IsActive(SCENE_DATA_CHARA, slot) != 0 ? 1 : 0);
+        lua_setfield(lua, -2, "shown");
+        lua_rawseti(lua, -2, ++at);
+    }
+    return 1;
+}
+
+/**
+ *
+ * fnfui.person: shows or hides one of the map's own people, by their slot, until the map is left.
+ *
+ */
+int UiPerson(lua_State *lua) {
+    const int slot = static_cast<int>(luaL_checkinteger(lua, 1));
+    if (EventScene != nullptr && slot >= SCENE_VILLAGER_SLOT_TOP &&
+        slot < SCENE_VILLAGER_SLOT_TOP + SCENE_VILLAGER_SLOT_NUM + SCENE_SUB_VILLAGER_SLOT_NUM && EventScene->GetCharacter(slot) != nullptr) {
+        if (lua_toboolean(lua, 2) != 0) {
+            EventScene->SetActive(SCENE_DATA_CHARA, slot);
+        } else {
+            EventScene->ResetActive(SCENE_DATA_CHARA, slot);
+        }
+    }
+    return 0;
+}
+
+/**
+ *
+ * fnfui.pieces: the pieces that a dungeon floor is built from, on a map that only brings them along: each one's name, how
+ * far it reaches from its middle on each side, and its closed sides, 1 west, 2 north, 4 east and 8 south.
+ *
+ */
+int UiPieces(lua_State *lua) {
+    lua_newtable(lua);
+    CMap *map = EventScene != nullptr ? EventScene->GetMap(0) : nullptr;
+    if (map == nullptr) {
+        return 1;
+    }
+    int at = 0;
+    for (CList<CMapParts> *entry = map->parts_list; entry != nullptr && at < 1024; entry = entry->next) {
+        CMapParts &piece = entry->data;
+        if (piece.name[0] == 0) {
+            continue;
+        }
+        lua_createtable(lua, 0, 7);
+        PushReadable(lua, piece.name);
+        lua_setfield(lua, -2, "name");
+        lua_pushinteger(lua, static_cast<int>(piece.move_flag));
+        lua_setfield(lua, -2, "walls");
+        if (piece.bound_valid != 0) {
+            constexpr std::array<std::pair<const char *, int>, 3> axes = {
+                {{"x", 0}, {"y", 1}, {"z", 2}}
+            };
+            for (const auto &[axis, which] : axes) {
+                lua_pushnumber(lua, piece.bound_box.min[which]);
+                lua_setfield(lua, -2, axis);
+                lua_pushnumber(lua, piece.bound_box.max[which]);
+                lua_setfield(lua, -2, (std::string(axis) + "2").c_str());
+            }
+        }
+        lua_rawseti(lua, -2, ++at);
+    }
+    return 1;
+}
+
+/**
+ *
+ * fnfui.floor: lays a dungeon floor from a list of its pieces, each with its name, x, y, z and turn in radians, in place of
+ * any before it. Returns how many were laid.
+ *
+ */
+int UiFloor(lua_State *lua) {
+    luaL_checktype(lua, 1, LUA_TTABLE);
+    CMap *map = EventScene != nullptr ? EventScene->GetMap(0) : nullptr;
+    if (map == nullptr || map->place_parts == nullptr) {
+        lua_pushinteger(lua, 0);
+        return 1;
+    }
+    // The pieces' own copies are kept here, apart from the map's memory, which has no room to lay them again and again.
+    constexpr int     kRoom = 0x40000; // Quadwords.
+    static u_long128 *room = nullptr;
+    static mgCMemory  memory;
+    map->ClearPlaceParts();
+    memory.stSetBuffer(ArenaRoot(&room, kRoom, "FnfFloor"), kRoom * kArenaHeadroom);
+    int       laid = 0;
+    const int wanted = std::min(lua_objlen(lua, 1), 300);
+    for (int i = 1; i <= wanted; ++i) {
+        lua_rawgeti(lua, 1, i);
+        if (lua_istable(lua, -1)) {
+            const auto number = [&](const char *name) {
+                lua_getfield(lua, -1, name);
+                const double value = lua_tonumber(lua, -1);
+                lua_pop(lua, 1);
+                return std::isfinite(value) ? static_cast<float>(std::clamp(value, -1.0e5, 1.0e5)) : 0.0f;
+            };
+            alignas(16) float place[4] = {number("x"), number("y"), number("z"), 1.0f};
+            alignas(16) float turn[4] = {0.0f, number("turn"), 0.0f, 1.0f};
+            alignas(16) float size[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+            lua_getfield(lua, -1, "name");
+            std::string name = lua_isstring(lua, -1) != 0 ? lua_tostring(lua, -1) : "";
+            lua_pop(lua, 1);
+            if (map->PlaceParts(name.data(), place, turn, size, &memory) != nullptr) {
+                ++laid;
+            }
+        }
+        lua_pop(lua, 1);
+    }
+    map->PlacePartsEnd();
+    lua_pushinteger(lua, laid);
+    return 1;
+}
+
+/**
+ *
  * fnfui.song: opens a WAV or Ogg file of a datapack to play; its length in milliseconds, or nil.
  *
  */
@@ -780,7 +942,7 @@ int UiLoudness(lua_State *lua) {
  *
  */
 int UiDebug(lua_State *lua) {
-    lua_pushboolean(lua, ConfigGet().debug_mode || MasterDebugModeOn != 0 ? 1 : 0);
+    lua_pushboolean(lua, Unlocked() ? 1 : 0);
     return 1;
 }
 
@@ -837,8 +999,9 @@ const Image &ImageOf(const std::string &name) {
 
 /**
  *
- * fnfui.image: a PNG of a datapack, by its path, at x and y with a width and height, and its opacity. Returns the PNG's
- * own width and height, or nothing when it cannot be read.
+ * fnfui.image: a PNG of a datapack, by its path, at x and y with a width and height, and its opacity; then, if only a part
+ * of it is wanted, that part's x, y, width and height, and a red, green and blue to tint it. Returns the PNG's own width and
+ * height, or nothing when it cannot be read.
  *
  */
 int UiImage(lua_State *lua) {
@@ -855,7 +1018,12 @@ int UiImage(lua_State *lua) {
         shape.y = NumberOf(lua, 3);
         shape.w = NumberOf(lua, 4);
         shape.h = NumberOf(lua, 5);
-        shape.color = {128, 128, 128, ColorOf(lua, 6, 255)};
+        shape.color = {ColorOf(lua, 11, 255), ColorOf(lua, 12, 255), ColorOf(lua, 13, 255), ColorOf(lua, 6, 255)};
+        if (lua_gettop(lua) >= 10) {
+            for (int i = 0; i < 4; ++i) {
+                shape.cut[static_cast<std::size_t>(i)] = NumberOf(lua, 7 + i);
+            }
+        }
         Add(std::move(shape));
     }
     lua_pushnumber(lua, image.width);
@@ -932,8 +1100,8 @@ void DrawImage(const Shape &shape) {
         gfx::Vertex2D &corner = corners[at++];
         corner.x = shape.x + shape.w * right;
         corner.y = shape.y + shape.h * low;
-        corner.u = shape.cut[2] * right;
-        corner.v = shape.cut[3] * low;
+        corner.u = shape.cut[0] + shape.cut[2] * right;
+        corner.v = shape.cut[1] + shape.cut[3] * low;
         std::ranges::copy(shape.color, corner.color);
     }
     mgPortDraw2D(gfx::Primitive::Triangles, corners, binding, state);
@@ -1042,6 +1210,8 @@ void DrawPointer() {
 
 bool Open() { return open; }
 
+bool Unlocked() { return ConfigGet().debug_mode || MasterDebugModeOn != 0; }
+
 void Draw() {
     for (const Shape &shape : shapes) {
         switch (shape.kind) {
@@ -1123,6 +1293,10 @@ void Register(lua_State *lua) {
         {"image",    UiImage   },
         {"frame",    UiFrame   },
         {"debug",    UiDebug   },
+        {"people",   UiPeople  },
+        {"person",   UiPerson  },
+        {"pieces",   UiPieces  },
+        {"floor",    UiFloor   },
         {"project",  UiProject },
         {"hit",      UiHit     },
         {"maps",     UiMaps    },
