@@ -1475,6 +1475,16 @@ int FnfGlide(lua_State *lua) {
 
 /**
  *
+ * fnfhost.sharp: draws an event sprite with hard pixel edges, or smoothed again.
+ *
+ */
+int FnfSharp(lua_State *lua) {
+    dc2::fnf::Sharpen(luaL_checkinteger(lua, 1), lua_toboolean(lua, 2) != 0);
+    return 0;
+}
+
+/**
+ *
  * fnfhost.settings: FNF SETTINGS' note offset in milliseconds, scroll speed multiplier and no fail.
  *
  */
@@ -1511,6 +1521,7 @@ void RegisterFnfHost(lua_State *lua) {
         {"held",     FnfHeld    },
         {"glide",    FnfGlide   },
         {"settings", FnfSettings},
+        {"sharp",    FnfSharp   },
         {"prompt",   FnfPrompt  },
     };
     lua_createtable(lua, 0, static_cast<int>(std::size(functions)) + 1);

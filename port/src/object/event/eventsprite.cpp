@@ -6,6 +6,7 @@
 #include "actionchara.hpp"
 #include "cameracontrol.hpp"
 #include "eventsprite.hpp"
+#include "fnf.hpp"
 #include "gfx/gfx.hpp"
 #include "mg_drawenv.hpp"
 #include "mg_drawprim.hpp"
@@ -414,7 +415,7 @@ void CEventSprite2::Draw() {
     prim.AlphaBlendEnable(1);
     prim.AlphaBlend(alpha_blend);
     prim.AlphaTestEnable(0);
-    prim.Bilinear(1);
+    prim.Bilinear(dc2::fnf::SpriteSharp(this) ? 0 : 1);
     float width = put_w * scale_x;
     float height = put_h * scale_y;
 

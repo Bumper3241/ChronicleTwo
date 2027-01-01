@@ -7,6 +7,7 @@
 #include "event_func.hpp"
 #include "mglib.hpp"
 #include "options/rows.hpp"
+#include "platform/audio.hpp"
 #include "platform/clock.hpp"
 #include "platform/datapacks.hpp"
 #include "platform/input.hpp"
@@ -31,15 +32,35 @@ std::array<bool, kFnfLanes>                held{};
 std::deque<Press>                          presses;
 std::array<SpriteGlide, EVENT_SPRITE2_NUM> glides{};
 std::uint64_t                              next_generation = 0;
+std::array<bool, EVENT_SPRITE2_NUM>        sharp{};
+std::optional<double>                      paused_at;         // RealTime of the pause under way.
+double                                     time_paused = 0.0; // Milliseconds this song has spent paused.
 
 double Milliseconds(std::chrono::steady_clock::time_point time) {
     return std::chrono::duration<double, std::milli>(time.time_since_epoch()).count();
 }
 
 // An unbounded clock has no real time, so a headless run counts ticks.
-double Now() {
+double RealTime() {
     return ClockUnbounded() ? static_cast<double>(ClockTickCount()) * 1000.0 / ClockTickRate()
                             : Milliseconds(std::chrono::steady_clock::now());
+}
+
+// The song clock stands still while the game is paused.
+double Now() { return paused_at.value_or(RealTime()) - time_paused; }
+
+// The first key of a game action, passing over mouse buttons, or nothing.
+std::string KeyName(std::string_view action) {
+    std::string names = InputBindingLabel(action);
+    while (!names.empty()) {
+        const std::size_t end = names.find(", ");
+        std::string       name = names.substr(0, end);
+        if (!name.starts_with("Mouse")) {
+            return name == "Return" ? "Enter" : name;
+        }
+        names = end == std::string::npos ? "" : names.substr(end + 2);
+    }
+    return {};
 }
 
 bool ReadLane(std::size_t lane) {
@@ -62,6 +83,8 @@ void Begin() {
 }
 
 void Finish() {
+    Pause(false);
+    time_paused = 0.0;
     listening = false;
     presses.clear();
     held.fill(false);
@@ -70,10 +93,32 @@ void Finish() {
     }
 }
 
+void Reset() {
+    Finish();
+    sharp.fill(false);
+}
+
+void Pause(bool on) {
+    if (on == paused_at.has_value() || (on && !listening)) {
+        return;
+    }
+    AudioOutputPause(on);
+    if (on) {
+        paused_at = RealTime();
+        return;
+    }
+    time_paused += RealTime() - *paused_at;
+    paused_at.reset();
+    // Keys pressed on the pause screen are not notes.
+    for (std::size_t lane = 0; lane < held.size(); ++lane) {
+        held[lane] = ReadLane(lane);
+    }
+}
+
 bool Listening() { return listening; }
 
 void Sample() {
-    if (!listening) {
+    if (!listening || paused_at) {
         return;
     }
     const double now = Now();
@@ -114,6 +159,17 @@ void Glide(int sprite, bool on) {
     }
 }
 
+void Sharpen(int sprite, bool on) {
+    if (sprite >= 0 && sprite < EVENT_SPRITE2_NUM) {
+        sharp[static_cast<std::size_t>(sprite)] = on;
+    }
+}
+
+bool SpriteSharp(const CEventSprite2 *sprite) {
+    const std::ptrdiff_t index = sprite - EventSprite2;
+    return index >= 0 && index < EVENT_SPRITE2_NUM && sharp[static_cast<std::size_t>(index)];
+}
+
 gfx::Interp2D SpriteMotion(int sprite) {
     const SpriteGlide &glide = glides[static_cast<std::size_t>(sprite)];
     if (!listening || !glide.on) {
@@ -123,12 +179,16 @@ gfx::Interp2D SpriteMotion(int sprite) {
 }
 
 std::string PromptName(std::string_view action) {
-    // The keyboard's own confirm and cancel keys are usually mouse buttons, so its prompts name Start and Select.
-    const bool        keyboard = InputActiveGlyphFamily() == InputGlyphFamily::Keyboard;
-    const std::string button = action == "back" ? (keyboard ? "select" : "circle") : (keyboard ? "start" : "cross");
-    std::string       name = keyboard ? InputBindingLabel(button) : options::ButtonName(button, ConfigGet());
-    name = name.substr(0, name.find(", "));
-    return name == "Return" ? "Enter" : name;
+    const bool back = action == "back";
+    if (InputActiveGlyphFamily() != InputGlyphFamily::Keyboard) {
+        return options::ButtonName(back ? "circle" : "cross", ConfigGet());
+    }
+    // Circle is often only on the mouse, and Select goes back too.
+    std::string name = KeyName(back ? "circle" : "cross");
+    if (name.empty() && back) {
+        name = KeyName("select");
+    }
+    return name.empty() ? back ? "Circle" : "Cross" : name;
 }
 
 } // namespace dc2::fnf

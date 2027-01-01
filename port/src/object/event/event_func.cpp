@@ -2962,7 +2962,7 @@ void EventSeqInit() {
 
     int k = {};
 
-    dc2::fnf::Finish();
+    dc2::fnf::Reset();
 
     for (k = 0; k < EVENT_SPRITE2_NUM; k++) {
         EventSprite2[k].Initialize();
@@ -3005,7 +3005,7 @@ void EdEventInit() {
     EdEventInfoCommandInitialize();
     EventSeqInit();
 
-    dc2::fnf::Finish();
+    dc2::fnf::Reset();
 
     for (i = 0; i < EVENT_SPRITE2_NUM; i++) {
         EventSprite2[i].Initialize();
@@ -3332,7 +3332,7 @@ int EdEventFinish() {
         ObjectSeq[i].Initialize(obj_seq_tbl, SEQ_NODE_NUM);
     }
 
-    dc2::fnf::Finish();
+    dc2::fnf::Reset();
 
     for (j = 0; j < EVENT_SPRITE2_NUM; j++) {
         EventSprite2[j].Initialize();
@@ -3380,7 +3380,7 @@ int EdEventFinish() {
     use_item_result = {};
     SetWorldCoordFlg = false;
 
-    dc2::fnf::Finish();
+    dc2::fnf::Reset();
 
     for (k = 0; k < EVENT_SPRITE2_NUM; k++) {
         EventSprite2[k].Initialize();

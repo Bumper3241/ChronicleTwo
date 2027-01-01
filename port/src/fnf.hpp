@@ -9,6 +9,8 @@
 #include "gfx/gfx.hpp"
 #include "platform/config.hpp"
 
+class CEventSprite2;
+
 // Host side of the FNF datapack's rhythm battles: lanes with keys and buttons of their own, presses timed between
 // game ticks, and notes that display frames slide between ticks. Its scripts reach it as the fnfhost table.
 namespace dc2::fnf {
@@ -29,6 +31,16 @@ void Begin();
  * Stops timing the lanes and gliding sprites; does nothing when no song runs.
  */
 void Finish();
+
+/**
+ * Returns everything to how an event without songs expects it.
+ */
+void Reset();
+
+/**
+ * Holds a running song still, its music and its clock, while the game is paused; does nothing when no song runs.
+ */
+void Pause(bool on);
 
 /**
  * Reports whether a song is timing the lanes.
@@ -72,6 +84,16 @@ bool LaneHeld(int lane);
  * Makes display frames slide an event sprite between ticks, starting afresh where it is drawn next, or stops it.
  */
 void Glide(int sprite, bool on);
+
+/**
+ * Draws an event sprite with hard pixel edges, as the game draws its own status display, or smoothed.
+ */
+void Sharpen(int sprite, bool on);
+
+/**
+ * Reports whether an event sprite is drawn with hard pixel edges.
+ */
+bool SpriteSharp(const CEventSprite2 *sprite);
 
 /**
  * Returns the tag an event sprite's draw is recorded with.

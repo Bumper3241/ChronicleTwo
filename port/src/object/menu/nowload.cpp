@@ -7,6 +7,7 @@
 
 #include "dataread.hpp"
 #include "event.hpp"
+#include "fnf.hpp"
 #include "gamepad.hpp"
 #include "mainloop.hpp"
 #include "memory/tracked_copy.hpp"
@@ -475,11 +476,13 @@ int PauseStart(PAUSE_INFO *info) {
     PauseCancelCnt = 10;
     static_cast<PAUSE_INFO &>(PauseInfo) = *info;
     SeCoreVol = -1.0f;
+    dc2::fnf::Pause(true);
     return result;
 }
 
 void PauseCancel() {
     PauseFlag__2 = 0;
+    dc2::fnf::Pause(false);
 }
 
 void PauseEnd() {
@@ -488,6 +491,7 @@ void PauseEnd() {
     }
 
     PauseFlag__2 = 0;
+    dc2::fnf::Pause(false);
 
     if (bgm_status[0] == 1) {
         PauseInfo.scene->RePlayBGM();
