@@ -581,7 +581,7 @@ void InitOmakeEnv(int type, INIT_LOOP_ARG *arg, int *loop_no) {
 
     if (type == OMAKE_TYPE_FNF) {
         event_no = 0x64;
-        map_no = SearchMapNo(const_cast<char *>("i03h06"));
+        map_no = dc2::world::ChooseMap("i03h06"); // The map table leaves this one out.
         mode = LOOP_EDIT;
     }
 

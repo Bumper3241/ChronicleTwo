@@ -309,6 +309,17 @@ char *GetMapName(int map_no, char **title) {
     return info->name;
 }
 
+int dc2::world::ChooseMap(std::string_view name) {
+    std::string wanted(name);
+    const int   map_no = SearchMapNo(wanted.data());
+
+    if (map_no < 0) {
+        dc2::text::Copy(SelectMapName, wanted);
+    }
+
+    return map_no;
+}
+
 int SearchMapNo(char *name) {
     struct {
         int   no;

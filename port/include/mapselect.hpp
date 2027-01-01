@@ -197,6 +197,15 @@ namespace dc2::world {
  */
 std::string MapPath(std::string_view name);
 
+/**
+ *
+ * Returns the number of a map for entering it. For a map outside the table
+ * that is -1, with its name kept for GetMapName to return, as choosing it
+ * on the map selection screen does.
+ *
+ */
+int ChooseMap(std::string_view name);
+
 } // namespace dc2::world
 
 /**
