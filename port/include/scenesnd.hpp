@@ -361,23 +361,23 @@ public:
         return storage;
     }
 
-    s32             chara_num{};   /**< Number of entries in chara. */
-    CSceneCharacter chara[128];    /**< Character slots. */
-    s32             camera_num{};  /**< Number of entries in camera. */
-    CSceneCamera    camera[8];     /**< Camera slots. */
-    s32             message_num{}; /**< Number of entries in message. */
-    CSceneMessage   message[8];    /**< Message slots. */
-    u8              unk_23cc[0x4]{};
-    CMdsListSet     mds_list_set;  /**< Model packs and image files loaded by the scene. */
-    CFireRaster     fire_raster;   /**< Heat haze effect drawn over the screen. */
-    s32             map_num{};     /**< Number of entries in map. */
+    s32                                 chara_num{};   /**< Number of entries in chara. */
+    CSceneCharacter                     chara[128];    /**< Character slots. */
+    s32                                 camera_num{};  /**< Number of entries in camera. */
+    CSceneCamera                        camera[8];     /**< Camera slots. */
+    s32                                 message_num{}; /**< Number of entries in message. */
+    CSceneMessage                       message[8];    /**< Message slots. */
+    u8                                  unk_23cc[0x4]{};
+    CMdsListSet                         mds_list_set;  /**< Model packs and image files loaded by the scene. */
+    CFireRaster                         fire_raster;   /**< Heat haze effect drawn over the screen. */
+    s32                                 map_num{};     /**< Number of entries in map. */
     std::array<CSceneMap, kSceneMapMax> map;           /**< Map slots. */
-    s32             sky_num{};     /**< Number of entries in sky. */
-    CSceneSky       sky[4];        /**< Sky slots. */
-    s32             gameobj_num{}; /**< Number of entries in gameobj. */
-    CSceneGameObj   gameobj[4];    /**< Game object slots. */
-    s32             effect_num{};  /**< Number of entries in effect. */
-    CSceneEffect    effect[8];     /**< Effect script slots. */
+    s32                                 sky_num{};     /**< Number of entries in sky. */
+    CSceneSky                           sky[4];        /**< Sky slots. */
+    s32                                 gameobj_num{}; /**< Number of entries in gameobj. */
+    CSceneGameObj                       gameobj[4];    /**< Game object slots. */
+    s32                                 effect_num{};  /**< Number of entries in effect. */
+    CSceneEffect                        effect[8];     /**< Effect script slots. */
 
     CFadeInOut fade; /**< Constructed screen fade and its motion-blur alpha. */
 
@@ -2044,7 +2044,15 @@ public:
     }
 
     int GetTextureBlockNo(int group, int *out_block, int max) {
-        return mds_list_set.GetTextureBlockNo(group, out_block, max);
+        int count = mds_list_set.GetTextureBlockNo(group, out_block, max);
+        // Maps with model lists of their own, as the town areas that are all loaded at once.
+        for (int i = 0; i < map_num; i++) {
+            const CMap *loaded = GetMap(i);
+            if (loaded != nullptr && loaded->mds_list_set != nullptr && loaded->mds_list_set != &mds_list_set && count < max) {
+                count += loaded->mds_list_set->GetTextureBlockNo(group, out_block + count, max - count);
+            }
+        }
+        return count;
     }
 
     /**

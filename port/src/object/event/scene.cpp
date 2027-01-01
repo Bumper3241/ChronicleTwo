@@ -1120,7 +1120,7 @@ void CScene::Initialize() {
         message[index].Initialize();
     }
 
-    map_num = 4;
+    map_num = 6; // The game itself uses two; LoadTownAreas the last four.
     for (auto &slot : map) {
         slot.Initialize();
     }

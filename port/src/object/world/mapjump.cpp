@@ -7,11 +7,13 @@
 #include <string>
 #include <utility>
 
+#include "arena_root.hpp"
 #include "dataread.hpp"
 #include "editmap.hpp"
 #include "event.hpp"
 #include "fnf_editor.hpp"
 #include "log/game_output.hpp"
+#include "log/log.hpp"
 #include "mainloop.hpp"
 #include "mapjump.hpp"
 #include "mapselect.hpp"
@@ -20,6 +22,7 @@
 #include "mg_memory.hpp"
 #include "mglib.hpp"
 #include "mods/host.hpp"
+#include "platform/arena.hpp"
 #include "savedata.hpp"
 #include "scene.hpp"
 #include "sceneload.hpp"
@@ -198,6 +201,7 @@ int PreLoadSync() {
 
 void dc2::world::DeleteMapJumpMaps(CScene &scene) {
     dc2::mods::Fire(dc2::mods::Hook::PlaceLeave);
+    DropTownAreas(scene);
     scene.DeleteMap(SubMapInfo.map_no, 1);
     scene.DeleteMap(MainMapInfo.map_no, 1);
 }
@@ -378,6 +382,85 @@ int LoadSubMap(CScene *scene, int sub_map_no, int flag) {
     NowSubMapNo = sub_map_no;
     save_data->sub_map_no = sub_map_no;
     return 1;
+}
+
+namespace {
+/**
+ * What one part of the town is kept in.
+ */
+struct TownArea {
+    mgCMemory   memory; /**< Its models and placed pieces. */
+    CMdsListSet lists;  /**< Its model names, apart from those of the other parts. */
+    u_long128  *root = nullptr;
+};
+
+std::array<TownArea, dc2::world::kTownAreas> town_areas;
+int                                          town_area_blocks = -1;
+constexpr int                                kFirstTownMap = 11; // m02, and m03 to m05 after it.
+constexpr int                                kFirstTownSlot = 2;
+} // namespace
+
+void dc2::world::SetTownAreaBlocks(int first) { town_area_blocks = first; }
+
+int dc2::world::LoadTownAreas(CScene &scene) {
+    if (GetMainMapNo() != kFirstTownMap - 1 || InInterior() != 0 || town_area_blocks < 0) {
+        return 0;
+    }
+    constexpr int kRoom = 0x100000; // Quadwords.
+    int           there = 0;
+    mgWaitFrame();
+    for (int i = 0; i < kTownAreas; ++i) {
+        TownArea &area = town_areas[static_cast<std::size_t>(i)];
+        char     *name = GetMapName(kFirstTownMap + i, nullptr);
+        if (name == nullptr) {
+            continue;
+        }
+        if (scene.GetMapID(name) >= 0) {
+            ++there;
+            continue;
+        }
+        const int slot = kFirstTownSlot + i;
+        area.memory.stSetBuffer(ArenaRoot(&area.root, kRoom, "TownArea"), kRoom * kArenaHeadroom);
+        area.lists.Initialize();
+        SCN_LOADMAP_INFO2 info;
+        info.tex_block = town_area_blocks + i * kTownAreaBlocks;
+        info.efp_tex_block = info.tex_block + kTownAreaBlocks - 1;
+        info.stack_no = -1;
+        info.stack = &area.memory;
+        info.mds_list_set = &area.lists;
+        info.load_buf = SubMapInfo.load_buf;
+        info.place_parts_max = 0x140;
+        const std::string map_path = MapPath(name);
+        const auto [directory, file_name] = DivPathName(map_path);
+        auto &files = info.files[0];
+        dc2::text::Copy(files.dir, directory);
+        files.enable = 1;
+        dc2::text::Copy(files.map_name, file_name);
+        dc2::text::Copy(files.cfg_name, file_name);
+        dc2::text::Copy(files.mpk_name, file_name);
+        dc2::text::Copy(files.ipk_name, file_name);
+        dc2::text::Copy(files.efp_name, file_name);
+        dc2::text::Copy(info.name, file_name);
+        if (scene.LoadMap(slot, &info, 0) < 0) {
+            CT_LOG_WARN(Data, "town: {} could not be loaded beside the rest", name);
+            scene.DeleteMap(slot, 1);
+            continue;
+        }
+        scene.SetActive(SCENE_DATA_MAP, slot);
+        if (CMap *map = scene.GetMap(slot); map != nullptr) {
+            map->now_time = scene.time;
+        }
+        ++there;
+    }
+    return there;
+}
+
+void dc2::world::DropTownAreas(CScene &scene) {
+    for (int i = 0; i < kTownAreas; ++i) {
+        if (scene.GetMap(kFirstTownSlot + i) != nullptr) {
+            scene.DeleteMap(kFirstTownSlot + i, 1);
+        }
+    }
 }
 
 void LoadMapScript(char *map_name) {

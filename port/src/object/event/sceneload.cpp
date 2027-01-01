@@ -427,6 +427,9 @@ int CScene::DeleteMapResources(int map_index, int clear_stack) {
         textures->DeleteBlock(loaded_map->effect_list.block);
     }
 
+    const bool   own_lists = loaded_map->mds_list_set != nullptr && loaded_map->mds_list_set != &mds_list_set;
+    CMdsListSet &lists = own_lists ? *loaded_map->mds_list_set : mds_list_set;
+
     for (index = 0;; index++) {
         file_name = loaded_map->map_info.GetImgName(index);
 
@@ -434,8 +437,8 @@ int CScene::DeleteMapResources(int map_index, int clear_stack) {
             break;
         }
 
-        if (CheckIMGName(map_index, file_name) == 0) {
-            mds_list_set.DeleteIMG(file_name);
+        if (own_lists || CheckIMGName(map_index, file_name) == 0) {
+            lists.DeleteIMG(file_name);
         }
     }
 
@@ -446,8 +449,8 @@ int CScene::DeleteMapResources(int map_index, int clear_stack) {
             break;
         }
 
-        if (CheckMDSName(map_index, file_name) == 0) {
-            mds_list_set.DeleteMdsList(file_name);
+        if (own_lists || CheckMDSName(map_index, file_name) == 0) {
+            lists.DeleteMdsList(file_name);
         }
     }
 
@@ -593,7 +596,7 @@ int CScene::LoadMapFromMemory(int map_no, int step, SCN_LOADMAP_INFO2 *info) {
             return -1;
         }
         edit_map = std::make_unique<CEditMap>();
-        edit_map->mds_list_set = &mds_list_set;
+        edit_map->mds_list_set = info->mds_list_set != nullptr ? info->mds_list_set : &mds_list_set;
         auto *slot = GetSceneMap(AssignMap(map_no, edit_map.get(), info->name));
         if (slot == nullptr || !slot->OwnEditMap(std::move(edit_map))) {
             return -1;
@@ -684,7 +687,7 @@ int CScene::LoadMapFromMemory(int map_no, int step, SCN_LOADMAP_INFO2 *info) {
             }
         }
 
-        map->CreateMap(&mds_list_set, stack);
+        map->CreateMap(map->mds_list_set, stack);
         dc2::log::PrintGame("5:%u\n", static_cast<unsigned>(HostTimer0Count() - start_count));
         return SCN_LOADMAP_STEP_FUNC_POINT;
     }

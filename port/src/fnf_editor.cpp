@@ -30,6 +30,7 @@
 #include "gameutil.hpp"
 #include "log/log.hpp"
 #include "map.hpp"
+#include "mapjump.hpp"
 #include "mapparts.hpp"
 #include "mapselect.hpp"
 #include "menu_mouse.hpp"
@@ -838,12 +839,23 @@ int UiFloor(lua_State *lua) {
 
 /**
  *
- * fnfui.clear_air: takes the map's fog away, or gives it back.
+ * fnfui.clear_air: takes the map's fog and the distance at which its things vanish away, or gives them back.
  *
  */
 int UiClearAir(lua_State *lua) {
     clear_air = lua_toboolean(lua, 1) != 0;
     return 0;
+}
+
+/**
+ *
+ * fnfui.areas: loads all the parts of Palm Brinks at once and returns how many of the four there are. It takes the event
+ * characters with it, so it is called before they are loaded.
+ *
+ */
+int UiAreas(lua_State *lua) {
+    lua_pushinteger(lua, EventScene != nullptr ? dc2::world::LoadTownAreas(*EventScene) : 0);
+    return 1;
 }
 
 /**
@@ -1505,6 +1517,7 @@ void Register(lua_State *lua) {
         {"pieces",    UiPieces  },
         {"floor",     UiFloor   },
         {"clear_air", UiClearAir},
+        {"areas",     UiAreas   },
         {"letters",   UiLetters },
         {"project",   UiProject },
         {"hit",       UiHit     },

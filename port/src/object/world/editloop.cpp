@@ -619,8 +619,10 @@ void EditInit(INIT_LOOP_ARG arg) {
     read_buffer_end = read_buffer + 260000;
     WorkBuffer.stSetChildBuffer(*main_stack, main_stack->stAlloc64(10000 * static_cast<int>(sizeof(mgSORT_PACKET)) / 16), 10000 * static_cast<int>(sizeof(mgSORT_PACKET)) / 16);
     textures = &mgTexManager;
-    const int extra_blocks = std::max(0, dc2::mods::texture_room.blocks);
-    textures->SetTableBuffer(350 + std::max(0, dc2::mods::texture_room.textures), kWorldTextureBlocks + extra_blocks, &TotalDataBuff);
+    const int mod_blocks = std::max(0, dc2::mods::texture_room.blocks);
+    const int extra_blocks = mod_blocks + dc2::world::kTownAreas * dc2::world::kTownAreaBlocks;
+    dc2::world::SetTownAreaBlocks(kWorldTextureBlocks + mod_blocks);
+    textures->SetTableBuffer(350 + std::max(0, dc2::mods::texture_room.textures) + dc2::world::kTownAreas * dc2::world::kTownAreaTextures, kWorldTextureBlocks + extra_blocks, &TotalDataBuff);
     texture_order.resize(kDrawTextureBlocks + static_cast<std::size_t>(extra_blocks) + 1);
     const auto first_extra = texture_order.begin() + kDrawTextureBlocks;
     std::iota(texture_order.begin(), first_extra, 0);

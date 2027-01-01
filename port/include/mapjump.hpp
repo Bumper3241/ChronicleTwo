@@ -142,6 +142,28 @@ int GetLoadMapInfo(SCN_LOADMAP_INFO2 *info, int map_no);
  */
 int LoadSubMap(CScene *scene, int sub_map_no, int flag);
 
+namespace dc2::world {
+inline constexpr int kTownAreas = 4;          /**< Parts of Palm Brinks besides the one that is always there. */
+inline constexpr int kTownAreaBlocks = 41;    /**< Texture blocks for one: as many as the game gives its own, and its effects'. */
+inline constexpr int kTownAreaTextures = 250; /**< Textures for one. */
+
+/**
+ * Loads every part of Palm Brinks that is not there yet, each in memory of its own, where the game keeps one at a time.
+ * Returns how many of the four are there, and 0 anywhere else.
+ */
+int LoadTownAreas(CScene &scene);
+
+/**
+ * Takes the parts away that LoadTownAreas brought.
+ */
+void DropTownAreas(CScene &scene);
+
+/**
+ * Sets the first of the texture blocks kept for them.
+ */
+void SetTownAreaBlocks(int first);
+} // namespace dc2::world
+
 /**
  *
  * Loads the event script that belongs to a map and remembers its file name.

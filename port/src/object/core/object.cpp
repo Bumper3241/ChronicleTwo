@@ -4,6 +4,7 @@
 
 #include <cstring>
 
+#include "fnf_editor.hpp"
 #include "mg_frame.hpp"
 #include "mg_math.hpp"
 #include "mglib.hpp"
@@ -40,7 +41,7 @@ int CObject::FarClip(float dist, float *out_alpha) {
     speed = fade_speed;
     in_range = 1;
 
-    if (far_dist > 0.0f && dist > far_dist) {
+    if (far_dist > 0.0f && dist > far_dist && !dc2::fnf::editor::ClearAir()) {
         in_range = 0;
     }
 
@@ -106,7 +107,7 @@ int CObject::CheckDraw() {
 
     dist = GetCameraDist();
 
-    if (far_dist > 0.0f && dist > far_dist) {
+    if (far_dist > 0.0f && dist > far_dist && !dc2::fnf::editor::ClearAir()) {
         return 0;
     }
 

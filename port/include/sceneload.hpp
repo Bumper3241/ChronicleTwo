@@ -50,6 +50,8 @@ enum SCN_LOADMAP_STEP {
     SCN_LOADMAP_STEP_CFG = 6,        /**< Runs the configuration script (.cfg) and finishes the map; the last step. */
 };
 
+class CMdsListSet;
+
 /**
  *
  * Describes a map to load into a scene: the names of its files, the buffers they are loaded into, and the texture blocks and stack they use.
@@ -81,20 +83,21 @@ struct SCN_LOADMAP_INFO2 {
         unsigned int     *sky_data{};           /**< Loaded sky pack, or NULL when it was not found or not wanted. */
     };
 
-    s32        tex_block{};                    /**< First texture block the map's textures are entered into. */
-    s32        stack_no{};                     /**< Scene stack the map is built in. */
-    u8        *load_buf{};                     /**< Buffer the map description, configuration script, model pack and sky pack are loaded into. */
-    s32        efp_tex_block{};                /**< Texture block the effect pack's textures are entered into. */
-    s32        sky_tex_block{};                /**< Texture block the sky's textures are entered into; the sky is made only when it is above zero. */
-    char       name[0x10]{};                   /**< Name the map is assigned to the scene under. */
-    MapFiles   files[SCN_LOADMAP_FILES_MAX]{}; /**< Files of the map itself and of the map added to it. */
-    s32        load_sky{};                     /**< Nonzero to load the sky pack. */
-    s32        place_parts_max{};              /**< Number of placed parts the map makes room for; none when not above zero. */
-    s32        unk_194{};
-    s32        tex_block_num{}; /**< Number of texture blocks the map's textures took. */
-    s32        data_ready{};    /**< Nonzero once the map's files are loaded and the map can be built. */
-    s32        map_no{};        /**< Scene map slot the map is loaded into. */
-    mgCMemory *stack{};         /**< Stack the map is built in, and the texture and effect packs are loaded into. */
+    s32          tex_block{};                    /**< First texture block the map's textures are entered into. */
+    s32          stack_no{};                     /**< Scene stack the map is built in. */
+    u8          *load_buf{};                     /**< Buffer the map description, configuration script, model pack and sky pack are loaded into. */
+    s32          efp_tex_block{};                /**< Texture block the effect pack's textures are entered into. */
+    s32          sky_tex_block{};                /**< Texture block the sky's textures are entered into; the sky is made only when it is above zero. */
+    char         name[0x10]{};                   /**< Name the map is assigned to the scene under. */
+    MapFiles     files[SCN_LOADMAP_FILES_MAX]{}; /**< Files of the map itself and of the map added to it. */
+    s32          load_sky{};                     /**< Nonzero to load the sky pack. */
+    s32          place_parts_max{};              /**< Number of placed parts the map makes room for; none when not above zero. */
+    s32          unk_194{};
+    s32          tex_block_num{}; /**< Number of texture blocks the map's textures took. */
+    s32          data_ready{};    /**< Nonzero once the map's files are loaded and the map can be built. */
+    s32          map_no{};        /**< Scene map slot the map is loaded into. */
+    CMdsListSet *mds_list_set{};  /**< Model lists the map keeps its own models in, or null for the scene's. */
+    mgCMemory   *stack{};         /**< Stack the map is built in, and the texture and effect packs are loaded into. */
 
     std::shared_ptr<dc2::scene::MapReadStorage> map_read_storage{}; /**< Owns loaded bytes shared by copied map requests. */
 
