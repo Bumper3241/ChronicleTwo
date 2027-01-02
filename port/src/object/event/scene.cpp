@@ -75,6 +75,9 @@ float RandXYinViewArea(float min_dist, float max_dist, float view_angle, float *
     return height;
 }
 
+/** How high the ground is that the rain falls on. */
+static float rain_ground = 0.0f;
+
 int CRipple::Birth(float *position) {
     if (active != 0) {
         return 0;
@@ -82,7 +85,7 @@ int CRipple::Birth(float *position) {
 
     active = 1;
     sceVu0CopyVector(pos, position);
-    pos[1] = 5.0f;
+    pos[1] = rain_ground + 5.0f;
     pos[3] = 1.0f;
     size = f_rand(8.0f, 12.0f);
     count = 0;
@@ -352,11 +355,11 @@ int CRainDrop::Step() {
     sceVu0AddVector(pos[0], pos[0], speed);
     pos[0][3] = 1.0f;
 
-    if (pos[0][1] < -100.0f) {
+    if (pos[0][1] < rain_ground - 100.0f) {
         return -2;
     }
 
-    if (pos[0][1] < 0.0f) {
+    if (pos[0][1] < rain_ground) {
         return -1;
     }
 
@@ -426,6 +429,10 @@ void CRain::SetCharNo(int chara_no) {
     }
 }
 
+void CRain::SetGround(float height) {
+    rain_ground = height;
+}
+
 void CRain::ParticleBirth(float *position, int from_character) {
     sceVu0FVECTOR velocity;
 
@@ -470,7 +477,7 @@ void CRain::Start() {
     for (i = 0; i < RAIN_RIPPLE_NUM; i++) {
         ripple[i].active = 0;
         RandXYinViewArea(110.0f, 600.0f, view_angle, &position[0], &position[2]);
-        position[1] = 1.0f;
+        position[1] = rain_ground + 1.0f;
         position[3] = 1.0f;
         ripple[i].Birth(position);
     }
@@ -490,7 +497,7 @@ void CRain::Step() {
     for (i = 0; i < RAIN_DROP_NUM; i++) {
         if (drop[i].Step() == -1) {
             sceVu0CopyVector(landing, drop[i].pos[0]);
-            landing[1] = 0.0f;
+            landing[1] = rain_ground;
             landing[3] = 1.0f;
         } else if (drop[i].Step() == -2) {
             drop[i].active = 0;
@@ -544,7 +551,7 @@ void CRain::Step() {
         if (ripple[i].Step() == -1) {
             ripple[i].active = 0;
             RandXYinViewArea(110.0f, 600.0f, QUARTER_PI, &splash_pos[0], &splash_pos[2]);
-            splash_pos[1] = 5.0f;
+            splash_pos[1] = rain_ground + 5.0f;
             splash_pos[3] = 1.0f;
             ripple[i].Birth(splash_pos);
             ParticleBirth(splash_pos, 0);
@@ -558,6 +565,7 @@ void CRain::Init() {
     int i = {};
     active = 0;
     chara_no = 0;
+    rain_ground = 0.0f;
 
     for (i = 0; i < 100; i++) {
         drop[i].Init();

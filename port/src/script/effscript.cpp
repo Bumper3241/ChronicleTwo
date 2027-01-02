@@ -21,6 +21,7 @@
 #include "dng_main.hpp"
 #include "effscript.hpp"
 #include "event_func.hpp"
+#include "fnf_effects.hpp"
 #include "log/game_output.hpp"
 #include "mainloop.hpp"
 #include "map.hpp"
@@ -6090,6 +6091,7 @@ void CEffectScriptMan::Initialize(mgCMemory *memory, int texb_start, int texb_nu
 // gap that would shift another's match. The images drawn are unchanged.
 void PortDrawEffectSprites(_EFF_SCRIPT *script, mgCTexture *texture, float *offset, mgC3DSprite *renderer) {
     _ES_SPRITE *sprites = script->sprite;
+    const auto *change = dc2::fnf::effects::ChangeOf(script);
     const int   count = script->sprite_num;
     int         alpha = sprites->alpha;
     // A tag already current (the player's effects on the dungeon pause frame) is kept for every sprite.
@@ -6132,6 +6134,9 @@ void PortDrawEffectSprites(_EFF_SCRIPT *script, mgCTexture *texture, float *offs
         mgZeroVector(uv0);
         mgZeroVector(uv1);
         sceVu0AddVector(position, sprite->pos, offset);
+        if (change != nullptr) {
+            change->Apply(position);
+        }
         position[3] = 1.0f;
         sceVu0CopyVector(color, sprite->color);
 
@@ -6163,6 +6168,10 @@ void PortDrawEffectSprites(_EFF_SCRIPT *script, mgCTexture *texture, float *offs
         size[0] = sprite->put_size[0] * sprite->scale[0];
         size[1] = sprite->put_size[1] * sprite->scale[1];
         size[2] = mgAngleLimit(sprite->rotz);
+        if (change != nullptr) {
+            size[0] *= change->place.size;
+            size[1] *= change->place.size;
+        }
         uv0[0] = sprite->uv[0];
         uv0[1] = sprite->uv[1];
         uv1[0] = sprite->uv[0] + sprite->uv[2];
@@ -6211,6 +6220,38 @@ void EffectOffset(_EFF_SCRIPT *script, sceVu0FVECTOR offset) {
     offset[3] = 0.0f;
 }
 
+// Draws a model of an effect at its offset, and where an FNF song's event has moved it.
+void DrawEffectCharacter(const _EFF_SCRIPT *script, CCharacter2 &character, float *offset) {
+    const auto   *change = dc2::fnf::effects::ChangeOf(script);
+    sceVu0FVECTOR position;
+    sceVu0FVECTOR rotation;
+    sceVu0FVECTOR scale;
+    character.GetPosition(position);
+    sceVu0AddVector(position, position, offset);
+    position[3] = 1.0f;
+    if (change == nullptr) {
+        character.SetPosition(position);
+        character.DrawDirect();
+        sceVu0SubVector(position, position, offset);
+        position[3] = 1.0f;
+        character.SetPosition(position);
+        return;
+    }
+    sceVu0FVECTOR own;
+    character.GetPosition(own);
+    character.GetRotation(rotation);
+    character.GetScale(scale);
+    change->Apply(position);
+    character.SetPosition(position);
+    const auto &[x, y, z] = change->place.turn;
+    character.SetRotation(rotation[0] + x, rotation[1] + y, rotation[2] + z);
+    character.SetScale(scale[0] * change->place.size, scale[1] * change->place.size, scale[2] * change->place.size);
+    character.DrawDirect();
+    character.SetPosition(own);
+    character.SetRotation(rotation);
+    character.SetScale(scale);
+}
+
 bool Hidden(const _EFF_SCRIPT *script) {
     return script->state == EFF_SPT_STATE_HIDE_STOP || script->state == EFF_SPT_STATE_HIDE;
 }
@@ -6234,27 +6275,11 @@ void CEffectScriptMan::Draw() {
         sceVu0FVECTOR offset;
         EffectOffset(script, offset);
         textures->ReloadTexture(script->texb, static_cast<sceVif1Packet *>(nullptr));
-        sceVu0FVECTOR position;
-        script->chara->GetPosition(position);
-        sceVu0AddVector(position, position, offset);
-        position[3] = 1.0f;
-        script->chara->SetPosition(position);
-        script->chara->DrawDirect();
-        sceVu0SubVector(position, position, offset);
-        position[3] = 1.0f;
-        script->chara->SetPosition(position);
+        DrawEffectCharacter(script, *script->chara, offset);
 
         for (CCharacter2 *sub : script->sub_chara) {
             if (sub != nullptr) {
-                sceVu0FVECTOR sub_position;
-                sub->GetPosition(sub_position);
-                sceVu0AddVector(sub_position, sub_position, offset);
-                sub_position[3] = 1.0f;
-                sub->SetPosition(sub_position);
-                sub->DrawDirect();
-                sceVu0SubVector(sub_position, sub_position, offset);
-                sub_position[3] = 1.0f;
-                sub->SetPosition(sub_position);
+                DrawEffectCharacter(script, *sub, offset);
             }
         }
     }

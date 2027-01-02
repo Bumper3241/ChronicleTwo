@@ -37,6 +37,7 @@
 #include "eventsprite.hpp"
 #include "fnf.hpp"
 #include "fnf_editor.hpp"
+#include "fnf_effects.hpp"
 #include "fnf_screen.hpp"
 #include "fnf_video.hpp"
 #include "gaiji.hpp"
@@ -3298,6 +3299,7 @@ void EdEventDraw() {
     if (auto *manager = GetEventEffectScript()) {
         manager->Draw();
     }
+    dc2::fnf::effects::Draw();
 
     EventDngMap.Step();
     EventDngMap.Draw();
@@ -3441,6 +3443,7 @@ int EdEventStep() {
     if (auto *manager = GetEventEffectScript()) {
         manager->Step();
     }
+    dc2::fnf::effects::Step();
 
     EventScreenEffect.Step();
     ReadBG();

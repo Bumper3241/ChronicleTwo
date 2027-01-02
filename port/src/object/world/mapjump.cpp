@@ -13,6 +13,7 @@
 #include "editmap.hpp"
 #include "event.hpp"
 #include "fnf_editor.hpp"
+#include "fnf_effects.hpp"
 #include "log/game_output.hpp"
 #include "log/log.hpp"
 #include "mainloop.hpp"
@@ -202,6 +203,7 @@ int PreLoadSync() {
 
 void dc2::world::DeleteMapJumpMaps(CScene &scene) {
     dc2::mods::Fire(dc2::mods::Hook::PlaceLeave);
+    fnf::effects::Clear();
     DropTownAreas(scene);
     scene.DeleteMap(SubMapInfo.map_no, 1);
     scene.DeleteMap(MainMapInfo.map_no, 1);
@@ -403,12 +405,12 @@ constexpr int                                kFirstTownSlot = 2;
 
 void dc2::world::SetTownAreaBlocks(int first) { town_area_blocks = first; }
 
-int dc2::world::LoadTownAreas(CScene &scene) {
+unsigned dc2::world::LoadTownAreas(CScene &scene, unsigned wanted) {
     if (GetMainMapNo() != kFirstTownMap - 1 || InInterior() != 0 || town_area_blocks < 0) {
         return 0;
     }
     constexpr int kRoom = 0x100000; // Quadwords.
-    int           there = 0;
+    unsigned      there = 0;
     mgWaitFrame();
     for (int i = 0; i < kTownAreas; ++i) {
         TownArea &area = town_areas[static_cast<std::size_t>(i)];
@@ -416,8 +418,17 @@ int dc2::world::LoadTownAreas(CScene &scene) {
         if (name == nullptr) {
             continue;
         }
-        if (scene.GetMapID(name) >= 0) {
-            ++there;
+        const unsigned bit = 1U << static_cast<unsigned>(i);
+        const int      loaded = scene.GetMapID(name);
+        if ((wanted & bit) == 0) {
+            if (loaded > 0) {
+                scene.ResetActive(SCENE_DATA_MAP, loaded);
+            }
+            continue;
+        }
+        if (loaded >= 0) {
+            scene.SetActive(SCENE_DATA_MAP, loaded);
+            there |= bit;
             continue;
         }
         const int slot = kFirstTownSlot + i;
@@ -453,7 +464,7 @@ int dc2::world::LoadTownAreas(CScene &scene) {
             map->now_time = scene.time;
             EditMapInitEvent(kFirstTownMap + i, static_cast<CEditMap *>(map));
         }
-        ++there;
+        there |= bit;
     }
     return there;
 }

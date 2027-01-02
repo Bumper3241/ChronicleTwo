@@ -26,6 +26,8 @@
 #include "character.hpp"
 #include "drawwin.hpp"
 #include "event.hpp"
+#include "event_func.hpp"
+#include "fnf_effects.hpp"
 #include "font.hpp"
 #include "gameutil.hpp"
 #include "log/log.hpp"
@@ -240,6 +242,9 @@ struct Recording {
     std::shared_ptr<const ::audio::PcmTrack> track;
     std::string                              name;
 };
+
+/** Whether a recording was opened that is still to be closed. */
+bool recording_open = false;
 
 Recording &Player() {
     static Recording      player;
@@ -876,13 +881,142 @@ int UiClearAir(lua_State *lua) {
 
 /**
  *
- * fnfui.areas: loads all the parts of Palm Brinks at once and returns how many of the four there are. It takes the event
- * characters with it, so it is called before they are loaded.
+ * fnfui.areas: shows some of the four outer parts of Palm Brinks, a bit for each from 1 for m02 to 8 for m05, loading
+ * those that are not there, and hides the others. All of them without a number. Returns the bits of those there are.
  *
  */
 int UiAreas(lua_State *lua) {
-    lua_pushinteger(lua, EventScene != nullptr ? dc2::world::LoadTownAreas(*EventScene) : 0);
+    const auto wanted = static_cast<unsigned>(luaL_optinteger(lua, 1, 0xF));
+    lua_pushinteger(lua, EventScene != nullptr ? static_cast<int>(dc2::world::LoadTownAreas(*EventScene, wanted)) : 0);
     return 1;
+}
+
+fnf::effects::Place PlaceOf(lua_State *lua, int index) {
+    fnf::effects::Place place;
+    for (int i = 0; i < 3; ++i) {
+        place.at[static_cast<std::size_t>(i)] = NumberOf(lua, index + i);
+        place.turn[static_cast<std::size_t>(i)] = static_cast<float>(luaL_optnumber(lua, index + 4 + i, 0.0));
+    }
+    place.size = static_cast<float>(luaL_optnumber(lua, index + 3, 1.0));
+    return place;
+}
+
+/**
+ *
+ * fnfui.effect_load: loads one of the game's effects by its script's name, so that it starts at once. False without it.
+ *
+ */
+int UiEffectLoad(lua_State *lua) {
+    lua_pushboolean(lua, static_cast<int>(fnf::effects::Load(luaL_checkstring(lua, 1))));
+    return 1;
+}
+
+/**
+ *
+ * fnfui.effect: starts an effect: a name of its own, its script's name, a table with what its script wants (owner, a
+ * character's slot; second, three numbers; values, { number, value, whether it is a fraction }), then place, size and turns
+ * as for effect_move. For one with an owner the place is how far it is from them.
+ *
+ */
+int UiEffect(lua_State *lua) {
+    const std::string   id = luaL_checkstring(lua, 1);
+    const std::string   script = luaL_checkstring(lua, 2);
+    fnf::effects::Start start;
+    start.place = PlaceOf(lua, 4);
+    if (lua_istable(lua, 3)) {
+        lua_getfield(lua, 3, "owner");
+        start.owner = lua_isnumber(lua, -1) != 0 ? std::clamp(static_cast<int>(lua_tonumber(lua, -1)), -1, 127) : -1;
+        lua_pop(lua, 1);
+        lua_getfield(lua, 3, "second");
+        for (int i = 0; lua_istable(lua, -1) && i < 3; ++i) {
+            lua_rawgeti(lua, -1, i + 1);
+            start.second[static_cast<std::size_t>(i)] = static_cast<float>(lua_tonumber(lua, -1));
+            lua_pop(lua, 1);
+        }
+        lua_pop(lua, 1);
+        lua_getfield(lua, 3, "values");
+        for (int i = 1; lua_istable(lua, -1) && i <= lua_objlen(lua, -1); ++i) {
+            lua_rawgeti(lua, -1, i);
+            if (lua_istable(lua, -1)) {
+                lua_rawgeti(lua, -1, 1);
+                lua_rawgeti(lua, -2, 2);
+                lua_rawgeti(lua, -3, 3);
+                const int    number = static_cast<int>(lua_tonumber(lua, -3));
+                const double value = lua_tonumber(lua, -2);
+                if (lua_toboolean(lua, -1) != 0) {
+                    start.values.emplace_back(number, static_cast<float>(value));
+                } else {
+                    start.values.emplace_back(number, static_cast<int>(value));
+                }
+                lua_pop(lua, 3);
+            }
+            lua_pop(lua, 1);
+        }
+        lua_pop(lua, 1);
+    }
+    lua_pushboolean(lua, static_cast<int>(fnf::effects::Spawn(id, script, start)));
+    return 1;
+}
+
+/**
+ *
+ * fnfui.effect_move: puts a running effect at x, y and z, in a size and turned around x, y and z.
+ *
+ */
+int UiEffectMove(lua_State *lua) {
+    fnf::effects::Move(luaL_checkstring(lua, 1), PlaceOf(lua, 2));
+    return 0;
+}
+
+/** Whether it rains because a script here asked for it. */
+bool raining = false;
+
+void StopRain() {
+    if (std::exchange(raining, false)) {
+        EventRain.Stop();
+        EventRain.SetGround(0.0f);
+    }
+}
+
+/**
+ *
+ * fnfui.rain: the rain of the game's opening, on ground at a height, or none of it.
+ *
+ */
+int UiRain(lua_State *lua) {
+    if (lua_toboolean(lua, 1) == 0) {
+        StopRain();
+        return 0;
+    }
+    raining = true;
+    EventRain.SetGround(static_cast<float>(luaL_optnumber(lua, 2, 0.0)));
+    EventRain.SetCharNo(-1);
+    EventRain.Start();
+    return 0;
+}
+
+/**
+ *
+ * fnfui.effect_runs: whether an effect has not ended yet.
+ *
+ */
+int UiEffectRuns(lua_State *lua) {
+    lua_pushboolean(lua, static_cast<int>(fnf::effects::Running(luaL_checkstring(lua, 1))));
+    return 1;
+}
+
+/**
+ *
+ * fnfui.effect_end: ends an effect by its name, at once with a true after it, or all of them without a name.
+ *
+ */
+int UiEffectEnd(lua_State *lua) {
+    if (lua_isnoneornil(lua, 1)) {
+        fnf::effects::Clear();
+    } else {
+        fnf::effects::End(luaL_checkstring(lua, 1), lua_toboolean(lua, 2) != 0);
+    }
+    return 0;
 }
 
 /**
@@ -904,6 +1038,7 @@ int UiSong(lua_State *lua) {
             player.track = nullptr;
             return 0;
         }
+        recording_open = true;
         player.channel.Open(player.track);
         player.channel.SetLoop(false);
         player.channel.SetVolume(1.0f, 1.0f);
@@ -1486,6 +1621,7 @@ void Draw() {
 }
 
 void Reset() {
+    StopRain();
     shapes.clear();
     clear_air = false;
     if (typing) {
@@ -1496,6 +1632,8 @@ void Reset() {
         open = false;
         InputSetMenuMouse(false);
         MouseSetPointerCursor(false);
+    }
+    if (std::exchange(recording_open, false)) {
         Recording &player = Player();
         player.channel.Close();
         player.track = nullptr;
@@ -1530,41 +1668,47 @@ bool FileNameAllowed(std::string_view name) {
 
 void Register(lua_State *lua) {
     constexpr std::pair<const char *, lua_CFunction> functions[] = {
-        {"open",      UiOpen    },
-        {"input",     UiInput   },
-        {"typing",    UiTyping  },
-        {"key",       UiKey     },
-        {"clear",     UiClear   },
-        {"box",       UiBox     },
-        {"text",      UiText    },
-        {"width",     UiWidth   },
-        {"picture",   UiPicture },
-        {"image",     UiImage   },
-        {"frame",     UiFrame   },
-        {"debug",     UiDebug   },
-        {"people",    UiPeople  },
-        {"person",    UiPerson  },
-        {"pieces",    UiPieces  },
-        {"floor",     UiFloor   },
-        {"clear_air", UiClearAir},
-        {"areas",     UiAreas   },
-        {"letters",   UiLetters },
-        {"project",   UiProject },
-        {"hit",       UiHit     },
-        {"maps",      UiMaps    },
-        {"stage",     UiStage   },
-        {"keep",      UiKeep    },
-        {"kept",      UiKept    },
-        {"save",      UiSave    },
-        {"load",      UiLoad    },
-        {"files",     UiFiles   },
-        {"motions",   UiMotions },
-        {"mount",     UiMount   },
-        {"bones",     UiBones   },
-        {"song",      UiSong    },
-        {"play",      UiPlay    },
-        {"playing",   UiPlaying },
-        {"loudness",  UiLoudness},
+        {"open",        UiOpen      },
+        {"input",       UiInput     },
+        {"typing",      UiTyping    },
+        {"key",         UiKey       },
+        {"clear",       UiClear     },
+        {"box",         UiBox       },
+        {"text",        UiText      },
+        {"width",       UiWidth     },
+        {"picture",     UiPicture   },
+        {"image",       UiImage     },
+        {"frame",       UiFrame     },
+        {"debug",       UiDebug     },
+        {"people",      UiPeople    },
+        {"person",      UiPerson    },
+        {"pieces",      UiPieces    },
+        {"floor",       UiFloor     },
+        {"clear_air",   UiClearAir  },
+        {"areas",       UiAreas     },
+        {"rain",        UiRain      },
+        {"effect_load", UiEffectLoad},
+        {"effect",      UiEffect    },
+        {"effect_move", UiEffectMove},
+        {"effect_runs", UiEffectRuns},
+        {"effect_end",  UiEffectEnd },
+        {"letters",     UiLetters   },
+        {"project",     UiProject   },
+        {"hit",         UiHit       },
+        {"maps",        UiMaps      },
+        {"stage",       UiStage     },
+        {"keep",        UiKeep      },
+        {"kept",        UiKept      },
+        {"save",        UiSave      },
+        {"load",        UiLoad      },
+        {"files",       UiFiles     },
+        {"motions",     UiMotions   },
+        {"mount",       UiMount     },
+        {"bones",       UiBones     },
+        {"song",        UiSong      },
+        {"play",        UiPlay      },
+        {"playing",     UiPlaying   },
+        {"loudness",    UiLoudness  },
     };
     lua_createtable(lua, 0, static_cast<int>(std::size(functions)));
     for (const auto &[name, function] : functions) {

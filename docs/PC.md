@@ -846,6 +846,11 @@ map for one visit in place of the map's own. The song list offers it while `game
 drawn bent and with its colours apart under the sprites, and the sprites are bent as they are drawn, so they still slide
 between ticks.
 
+`fnfui.effect` plays one of the game's own effect scripts at a place, in a size and turned, until it ends or
+`fnfui.effect_end` is called (`port/src/fnf_effects.cpp`). These effects have a manager, memory and texture blocks of their
+own. `fnfui.areas` takes one bit for each part of Palm Brinks that is to be there: 1 the station, 2 the square, 4 the
+residences and 8 the park. `fnfui.rain` lets the rain of the game's opening fall on ground at a height.
+
 Opening PC SETTINGS does not write `config.json`. `ConfigChange` stores changed
 settings and merges only those edits into the current file, preserving unknown
 keys and unrelated values edited externally. Binding action names are merged

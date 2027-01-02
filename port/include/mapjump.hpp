@@ -148,10 +148,11 @@ inline constexpr int kTownAreaBlocks = 41;    /**< Texture blocks for one: as ma
 inline constexpr int kTownAreaTextures = 250; /**< Textures for one. */
 
 /**
- * Loads every part of Palm Brinks that is not there yet, each in memory of its own, where the game keeps one at a time.
- * Returns how many of the four are there, and 0 anywhere else.
+ * Loads the wanted parts of Palm Brinks that are not there yet, each in memory of its own, where the game keeps one at a
+ * time, and hides the others. wanted has a bit for each, 1 for m02. Returns the bits of those that are to be seen, and 0
+ * anywhere else.
  */
-int LoadTownAreas(CScene &scene);
+unsigned LoadTownAreas(CScene &scene, unsigned wanted);
 
 /**
  * Takes the parts away that LoadTownAreas brought.

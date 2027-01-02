@@ -576,6 +576,14 @@ public:
 
     /**
      *
+     * Sets how high the ground is that the rain falls on, which is 0 on the
+     * game's own rainy maps.
+     *
+     */
+    void SetGround(float height);
+
+    /**
+     *
      * Throws up a splash particle at a position, from a character when the
      * flag is set and from the ground otherwise, using the first particle
      * that is free.
