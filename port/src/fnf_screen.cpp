@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "event_func.hpp"
 #include "gfx/gfx.hpp"
 #include "mglib.hpp"
 #include "render/renderer.hpp"
@@ -419,13 +420,43 @@ std::array<float, 3> Tint() {
 
 void Set(Layer layer, const std::optional<Look> &look) { looks[static_cast<std::size_t>(layer)] = look; }
 
+namespace {
+
+bool waving = false;
+
+CRaster &Waves() {
+    static CRaster waves;
+    return waves;
+}
+
+} // namespace
+
+void Wave(float amount, float speed, float pitch, int ticks) {
+    if (amount > 0.0f) {
+        if (!waving) {
+            Waves().Initialize();
+            Waves().SetParam(0.0f, 0.0f, pitch);
+            waving = true;
+        }
+        Waves().StartRaster(amount, speed, pitch, ticks);
+    } else if (waving) {
+        Waves().StopRaster(0.0f, -1.0f, -1.0f, ticks);
+    }
+}
+
 void Reset() {
+    waving = false;
     looks.fill(std::nullopt);
     slices.clear();
     slices_left = 0;
 }
 
 void Draw(Layer layer) {
+    if (waving && layer == Layer::Scene) {
+        Waves().StepRaster();
+        Waves().DrawRaster();
+        waving = Waves().state != RASTER_OFF;
+    }
     const auto &scene = looks[static_cast<std::size_t>(Layer::Scene)];
     const auto &all = looks[static_cast<std::size_t>(Layer::All)];
     if ((!scene && !all) || mgPortCurrentTarget() != gfx::kMainTarget) {

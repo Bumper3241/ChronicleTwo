@@ -25,6 +25,7 @@ struct Film {
     std::uint32_t                         height = 0;
     double                                last = 0.0;
     bool                                  started = false;
+    Window                                window;
 };
 
 Film film;
@@ -65,7 +66,7 @@ void Upload() {
 
 } // namespace
 
-bool Show(const std::string &path, double ms) {
+bool Show(const std::string &path, double ms, const Window &window) {
     if (path.empty() || !std::isfinite(ms)) {
         Reset();
         return false;
@@ -77,6 +78,7 @@ bool Show(const std::string &path, double ms) {
         return false;
     }
     film.last = ms;
+    film.window = window;
     film.started = true;
     if (film.player->Advance(std::llround(std::max(ms, 0.0) * 90.0)) && film.player->HasPicture()) {
         Upload();
@@ -128,7 +130,11 @@ void Draw() {
         binding.texture = texture;
         mgPortDraw2D(gfx::Primitive::Triangles, corners, binding, state);
     };
-    fill(view.left, view.top, view.right, view.bottom, gfx::kNullTexture, 0);
+    const Window window = film.window;
+    const bool   whole = window.size >= 1.0f;
+    if (whole || window.alone) {
+        fill(view.left, view.top, view.right, view.bottom, gfx::kNullTexture, 0);
+    }
     if (film.texture == gfx::kNullTexture) {
         return;
     }
@@ -136,11 +142,12 @@ void Draw() {
     constexpr float kUnit = 1.25f;
     const float     width = view.right - view.left;
     const float     height = view.bottom - view.top;
-    const float     scale = std::min(width * kUnit / static_cast<float>(film.width), height / static_cast<float>(film.height));
+    const float     across = width * kUnit / static_cast<float>(film.width);
+    const float     scale = whole ? std::min(across, height / static_cast<float>(film.height)) : across * std::max(window.size, 0.02f);
     const float     half_w = static_cast<float>(film.width) * scale / kUnit * 0.5f;
     const float     half_h = static_cast<float>(film.height) * scale * 0.5f;
-    const float     x = (view.left + view.right) * 0.5f;
-    const float     y = (view.top + view.bottom) * 0.5f;
+    const float     x = view.left + width * (whole ? 0.5f : window.x);
+    const float     y = view.top + height * (whole ? 0.5f : window.y);
     fill(x - half_w, y - half_h, x + half_w, y + half_h, film.texture, 128);
 }
 

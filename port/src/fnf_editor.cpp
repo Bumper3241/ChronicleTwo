@@ -28,6 +28,7 @@
 #include "event.hpp"
 #include "event_func.hpp"
 #include "fnf_effects.hpp"
+#include "fnf_pick.hpp"
 #include "font.hpp"
 #include "gameutil.hpp"
 #include "log/log.hpp"
@@ -503,6 +504,28 @@ int UiHit(lua_State *lua) {
 
 /**
  *
+ * fnfui.see: the first place where a line from one point to another meets something that is drawn, x, y and z, and how level
+ * it is there from 0 to 1, or nothing. With a true after the points only level things count.
+ *
+ */
+int UiSee(lua_State *lua) {
+    if (EventScene == nullptr) {
+        return 0;
+    }
+    const auto hit = pick::Seen(*EventScene, {NumberOf(lua, 1), NumberOf(lua, 2), NumberOf(lua, 3)},
+                                {NumberOf(lua, 4), NumberOf(lua, 5), NumberOf(lua, 6)}, lua_toboolean(lua, 7) != 0);
+    if (!hit) {
+        return 0;
+    }
+    for (const float value : hit->at) {
+        lua_pushnumber(lua, value);
+    }
+    lua_pushnumber(lua, hit->up);
+    return 4;
+}
+
+/**
+ *
  * fnfui.maps: every map in the game's table, each with its name, title, type and category.
  *
  */
@@ -778,6 +801,52 @@ int UiPeople(lua_State *lua) {
         lua_setfield(lua, -2, "shown");
         lua_rawseti(lua, -2, ++at);
     }
+    return 1;
+}
+
+/**
+ *
+ * fnfui.villagers: puts the people of a point of the story on the map, by its number in the game (3 is chapter 1, 4 to 10 are
+ * 2 to 8) and whether it is night, in place of those that were there. The save stays as it is. With a true after those
+ * nobody changes. Returns how many there are then.
+ *
+ */
+int UiVillagers(lua_State *lua) {
+    CSaveData *save = GetSaveData();
+    if (EventScene == nullptr || save == nullptr) {
+        return 0;
+    }
+    constexpr int   kMainBlock = 0x4E; // where the game keeps their textures
+    constexpr int   kSubBlock = 0x5E;
+    constexpr float kNoon = 12.0f;
+    constexpr float kMidnight = 0.0f;
+    const auto      progress = save->game_progress;
+    const float     time = EventScene->time;
+    const int       main = ::GetMainMapNo();
+    const int       sub = ::GetSubMapNo();
+    const bool      as_saved = lua_isnoneornil(lua, 1);
+    if (!as_saved) {
+        save->game_progress = static_cast<decltype(save->game_progress)>(NumberOf(lua, 1));
+        EventScene->time = lua_toboolean(lua, 2) != 0 ? kMidnight : kNoon;
+    }
+    int count = 0;
+    if (lua_toboolean(lua, 3) != 0) {
+        std::array<int, 32>                  people{};
+        std::array<CVillagerPlaceInfo *, 32> places{};
+        count = EventScene->GetLoadVillagerList(main, people.data(), places.data());
+        count += EventScene->GetLoadVillagerList(sub, people.data(), places.data());
+    } else {
+        EventScene->skip_load_villager = 0;
+        EventScene->skip_load_sub_villager = 0;
+        count = EventScene->LoadVillager(main, kMainBlock);
+        if (sub >= 0) {
+            count += EventScene->LoadSubVillager(sub, kSubBlock);
+        }
+        EventScene->SetActiveVillager();
+    }
+    save->game_progress = progress;
+    EventScene->time = time;
+    lua_pushinteger(lua, count);
     return 1;
 }
 
@@ -1682,6 +1751,7 @@ void Register(lua_State *lua) {
         {"debug",       UiDebug     },
         {"people",      UiPeople    },
         {"person",      UiPerson    },
+        {"villagers",   UiVillagers },
         {"pieces",      UiPieces    },
         {"floor",       UiFloor     },
         {"clear_air",   UiClearAir  },
@@ -1695,6 +1765,7 @@ void Register(lua_State *lua) {
         {"letters",     UiLetters   },
         {"project",     UiProject   },
         {"hit",         UiHit       },
+        {"see",         UiSee       },
         {"maps",        UiMaps      },
         {"stage",       UiStage     },
         {"keep",        UiKeep      },
@@ -1715,6 +1786,8 @@ void Register(lua_State *lua) {
         lua_pushcfunction(lua, function, name);
         lua_setfield(lua, -2, name);
     }
+    lua_pushliteral(lua, "FnfBuild10"); // What the pack's tool looks for in the program, to tell whether it is new enough.
+    lua_setfield(lua, -2, "build");
     lua_setreadonly(lua, -1, 1);
     lua_setglobal(lua, "fnfui");
 }

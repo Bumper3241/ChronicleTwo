@@ -849,7 +849,10 @@ between ticks.
 `fnfui.effect` plays one of the game's own effect scripts at a place, in a size and turned, until it ends or
 `fnfui.effect_end` is called (`port/src/fnf_effects.cpp`). These effects have a manager, memory and texture blocks of their
 own. `fnfui.areas` takes one bit for each part of Palm Brinks that is to be there: 1 the station, 2 the square, 4 the
-residences and 8 the park. `fnfui.rain` lets the rain of the game's opening fall on ground at a height.
+residences and 8 the park. `fnfui.rain` lets the rain of the game's opening fall on ground at a height. `fnfui.see` finds what is drawn where
+a line goes (`port/src/fnf_pick.cpp`), where `fnfui.hit` finds the shapes that characters walk on. `fnfui.villagers` puts the
+villagers of another point of the story on the map without changing the save. `fnfhost.wave` is the game's own waving screen
+under the arrows, and `fnfhost.film` can show its film in a part of the window.
 
 Opening PC SETTINGS does not write `config.json`. `ConfigChange` stores changed
 settings and merges only those edits into the current file, preserving unknown

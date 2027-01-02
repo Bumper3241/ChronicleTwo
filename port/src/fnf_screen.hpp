@@ -46,6 +46,12 @@ enum class Layer {
 void Set(Layer layer, const std::optional<Look> &look);
 
 /**
+ * Waves the picture of the place from side to side as the game does in its cutscenes, getting there over some ticks: how far
+ * in pixels of a picture 512 wide, and how fast and how close together the waves are, both in radians. 0 calms it again.
+ */
+void Wave(float amount, float speed, float pitch, int ticks);
+
+/**
  * Takes every look away.
  */
 void Reset();

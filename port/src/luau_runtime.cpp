@@ -1603,12 +1603,29 @@ int FnfLook(lua_State *lua) {
 
 /**
  *
+ * fnfhost.wave: waves the picture of the place: how far, how fast, how close together and the ticks it takes to get there.
+ *
+ */
+int FnfWave(lua_State *lua) {
+    dc2::fnf::screen::Wave(static_cast<float>(luaL_optnumber(lua, 1, 0.0)), static_cast<float>(luaL_optnumber(lua, 2, 0.3926991)),
+                           static_cast<float>(luaL_optnumber(lua, 3, 0.15707964)), static_cast<int>(luaL_optnumber(lua, 4, 0.0)));
+    return 0;
+}
+
+/**
+ *
  * fnfhost.film: shows an MP4 behind the sprites as it is at a time in milliseconds, by its path, or takes it away without
- * one. Called each tick. Returns whether there is one.
+ * one. Called each tick. Then, for one that does not cover everything, its middle and its width in parts of the window, and
+ * whether the rest is to be black. Returns whether there is one.
  *
  */
 int FnfFilm(lua_State *lua) {
-    lua_pushboolean(lua, dc2::fnf::film::Show(luaL_optstring(lua, 1, ""), luaL_optnumber(lua, 2, 0.0)) ? 1 : 0);
+    dc2::fnf::film::Window window;
+    window.x = static_cast<float>(luaL_optnumber(lua, 3, 0.5));
+    window.y = static_cast<float>(luaL_optnumber(lua, 4, 0.5));
+    window.size = static_cast<float>(luaL_optnumber(lua, 5, 1.0));
+    window.alone = lua_toboolean(lua, 6) != 0;
+    lua_pushboolean(lua, dc2::fnf::film::Show(luaL_optstring(lua, 1, ""), luaL_optnumber(lua, 2, 0.0), window) ? 1 : 0);
     return 1;
 }
 
@@ -1646,6 +1663,7 @@ void RegisterFnfHost(lua_State *lua) {
         {"hud",      FnfHud     },
         {"look",     FnfLook    },
         {"film",     FnfFilm    },
+        {"wave",     FnfWave    },
     };
     lua_createtable(lua, 0, static_cast<int>(std::size(functions)) + 1);
     for (const auto &[name, function] : functions) {
