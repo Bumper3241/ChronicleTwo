@@ -276,6 +276,8 @@ public:
     int      img_list_num{}; /**< Number of slots in img_list. */
     CIMGList img_list[16];   /**< Loaded IMG files. */
 
+    CMdsListSet *shared{}; /**< Another set to take a model from that is in none of these packs, or null. */
+
     /**
      *
      * Creates a set with every pack file and IMG file slot free.

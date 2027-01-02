@@ -11,6 +11,7 @@
 
 #include "collision.hpp"
 #include "dataread.hpp"
+#include "fnf_editor.hpp"
 #include "funcpoint.hpp"
 #include "log/game_output.hpp"
 #include "map.hpp"
@@ -750,11 +751,12 @@ int CMap::PreDraw(float *view_pos) {
     }
 
     active_occlusion = 0;
+    const bool show_all = dc2::fnf::editor::Visiting();
 
     for (index = 0; index < occlusion_num; index++) {
         COcclusion *current = &occlusion[index];
 
-        if (current->enable != 0) {
+        if (current->enable != 0 && !show_all) {
             current->Setup(mgRenderInfo.view);
             active_occlusion++;
         }
@@ -784,7 +786,7 @@ int CMap::PreDraw(float *view_pos) {
     rect = draw_rect;
 
     for (index = 0; index < draw_rect_max; index++, rect++) {
-        if (rect->used != 0) {
+        if (rect->used != 0 && !show_all) {
             if (rect->outside == 0) {
                 if (!(!(view_pos[0] < rect->area.min[0]) && !(view_pos[1] < rect->area.min[1]) && !(view_pos[2] < rect->area.min[2]) && view_pos[0] <= rect->area.max[0] && view_pos[1] <= rect->area.max[1])) {
                     continue;

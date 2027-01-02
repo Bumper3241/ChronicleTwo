@@ -9,6 +9,7 @@
 
 #include "arena_root.hpp"
 #include "dataread.hpp"
+#include "editanalyze.hpp"
 #include "editmap.hpp"
 #include "event.hpp"
 #include "fnf_editor.hpp"
@@ -420,8 +421,9 @@ int dc2::world::LoadTownAreas(CScene &scene) {
             continue;
         }
         const int slot = kFirstTownSlot + i;
-        area.memory.stSetBuffer(ArenaRoot(&area.root, kRoom, "TownArea"), kRoom * kArenaHeadroom);
+        area.memory.stSetBuffer(ArenaRoot(&area.root, kRoom, "TownAreaShared"), kRoom * kArenaHeadroom);
         area.lists.Initialize();
+        area.lists.shared = &scene.mds_list_set; // Its trees and most of its houses are the middle's models.
         SCN_LOADMAP_INFO2 info;
         info.tex_block = town_area_blocks + i * kTownAreaBlocks;
         info.efp_tex_block = info.tex_block + kTownAreaBlocks - 1;
@@ -449,6 +451,7 @@ int dc2::world::LoadTownAreas(CScene &scene) {
         scene.SetActive(SCENE_DATA_MAP, slot);
         if (CMap *map = scene.GetMap(slot); map != nullptr) {
             map->now_time = scene.time;
+            EditMapInitEvent(kFirstTownMap + i, static_cast<CEditMap *>(map));
         }
         ++there;
     }

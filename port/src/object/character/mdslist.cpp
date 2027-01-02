@@ -710,7 +710,7 @@ CMdsInfo *CMdsListSet::SearchMDS(char *name) {
         i++;
     }
 
-    return nullptr;
+    return shared != nullptr ? shared->SearchMDS(name) : nullptr;
 }
 
 int CMdsListSet::LoadPCPFile(char *name, u_int *pack, mgCMemory *memory, int type) {

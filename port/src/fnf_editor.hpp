@@ -30,6 +30,12 @@ bool Unlocked();
 bool ClearAir();
 
 /**
+ * Reports whether the map that is there was opened for a song or an editor. Its camera goes where it likes, so nothing is
+ * left out for where the player stands or for walls that hide it from the street.
+ */
+bool Visiting();
+
+/**
  * One piece of a dungeon floor: its name in the map, where it goes and its turn in radians.
  */
 struct FloorPiece {

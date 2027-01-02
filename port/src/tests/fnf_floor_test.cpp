@@ -1,7 +1,12 @@
+#include "lua.h"
+#include "lualib.h"
+
 #include <gtest/gtest.h>
+#include <libvu0.h>
 
 #include <array>
 #include <cstring>
+#include <memory>
 #include <vector>
 
 #include "fnf_editor.hpp"
@@ -10,6 +15,7 @@
 #include "mdslist.hpp"
 #include "mg_frame.hpp"
 #include "mg_memory.hpp"
+#include "mglib.hpp"
 #include "platform/arena.hpp"
 
 namespace {
@@ -78,4 +84,81 @@ TEST(FnfFloor, LaysPiecesAgainAndAgainToBeSeenFromAfar) {
     EXPECT_STREQ(map.PlacedParts()[0].name, "");
     // The map's own pieces keep their distance.
     EXPECT_FLOAT_EQ(map.parts_list->data.piece_list->data.far_dist, 700.0f);
+}
+
+// Palm Brinks leaves the station out while the player is in the middle of the town, where nothing of it can be seen.
+TEST(FnfFloor, AVisitSeesWhatTheStreetHides) {
+    static char   key;
+    mgCMemory     memory;
+    constexpr int words = 16384;
+    memory.stSetBuffer(reinterpret_cast<u_long128 *>(ArenaBlock(&key, words * sizeof(u_long128))), words);
+    CMap map;
+    ASSERT_TRUE(map.SetPlacePartsBuff(&memory, 8));
+    Define(map, memory, "house");
+    const std::array<dc2::fnf::editor::FloorPiece, 1> floor = {{{"house", 0, 0, 0, 0}}};
+    ASSERT_EQ(dc2::fnf::editor::LayFloor(map, floor), 1);
+    sceVu0UnitMatrix(mgRenderInfo.world_screen_rel);
+    for (int i = 0; i < 4; ++i) {
+        mgRenderInfo.screen_box_max[i] = 1000;
+        mgRenderInfo.screen_box_min[i] = -1000;
+    }
+    CList<CMapParts *> hidden;
+    hidden.data = &map.PlacedParts()[0];
+    map.draw_rect[0].used = 1;
+    map.draw_rect[0].parts = &hidden;
+    for (int i = 0; i < 4; ++i) {
+        map.draw_rect[0].area.max[i] = 100;
+        map.draw_rect[0].area.min[i] = -100;
+    }
+    float street[4] = {0, 0, 0, 1};
+    float elsewhere[4] = {500, 0, 0, 1};
+    map.PreDraw(street);
+    EXPECT_EQ(map.draw_parts_num, 0);
+    map.PreDraw(elsewhere);
+    EXPECT_EQ(map.draw_parts_num, 1);
+
+    const std::unique_ptr<lua_State, decltype(&lua_close)> lua(luaL_newstate(), lua_close);
+    dc2::fnf::editor::Register(lua.get());
+    lua_getglobal(lua.get(), "fnfui");
+    lua_getfield(lua.get(), -1, "stage");
+    lua_pushstring(lua.get(), "m01");
+    lua_pushstring(lua.get(), "map/fnf/stage");
+    ASSERT_EQ(lua_pcall(lua.get(), 2, 0, 0), 0);
+    EXPECT_TRUE(dc2::fnf::editor::TakeStage("m01").has_value());
+    map.PreDraw(street);
+    EXPECT_EQ(map.draw_parts_num, 1);
+    EXPECT_FALSE(dc2::fnf::editor::TakeStage("m01").has_value());
+    map.PreDraw(street);
+    EXPECT_EQ(map.draw_parts_num, 0);
+}
+
+TEST(FnfFloor, AnAreaBorrowsTheMiddlesModels) {
+    static char   key;
+    mgCMemory     memory;
+    constexpr int words = 4096;
+    memory.stSetBuffer(reinterpret_cast<u_long128 *>(ArenaBlock(&key, words * sizeof(u_long128))), words);
+    const auto add = [&memory](CMdsListSet &set, const char *name) {
+        CMdsList &list = set.mds_list[0];
+        list.resource_lifetime = dc2::memory::ArenaLifetime::Capture(memory);
+        list.name = dc2::memory::CopyText(memory, "pack");
+        list.num = 1;
+        list.list = dc2::memory::NewArray<CMdsInfo>(memory, 1);
+        list.list->resource_lifetime = list.resource_lifetime;
+        list.list->AssignName(memory, name);
+        return list.list;
+    };
+    CMdsListSet middle;
+    CMdsListSet area;
+    const auto *tree = add(middle, "e01t01_01-m.gltf");
+    const auto *pond = add(area, "e05a02_01-m.gltf");
+    char        tree_name[] = "e01t01_01-m.gltf";
+    char        pond_name[] = "e05a02_01-m.gltf";
+    char        none[] = "none";
+    EXPECT_EQ(area.SearchMDS(pond_name), pond);
+    EXPECT_EQ(area.SearchMDS(tree_name), nullptr);
+    area.shared = &middle;
+    EXPECT_EQ(area.SearchMDS(pond_name), pond);
+    EXPECT_EQ(area.SearchMDS(tree_name), tree);
+    EXPECT_EQ(area.SearchMDS(none), nullptr);
+    EXPECT_EQ(middle.SearchMDS(pond_name), nullptr);
 }

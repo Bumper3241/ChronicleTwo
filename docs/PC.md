@@ -836,7 +836,9 @@ map's collision, and recordings that play from any point. It can show or hide th
 lay a dungeon floor from the map's own pieces, which are kept in an arena of their own so that they can be laid again and
 again. Such pieces have no far distance, as they are looked at from afar, and a scene can do without the map's fog and far distances.
 Palm Brinks, of which the game keeps the middle and one of four other parts, is loaded whole for it: `LoadTownAreas`
-(`port/src/object/world/mapjump.cpp`) gives each missing part its own memory, model names and texture blocks. Lyrics are
+(`port/src/object/world/mapjump.cpp`) gives each missing part its own memory, model names and texture blocks; the trees and
+houses that a part has in common with the middle come from the middle's models. On such a visit `CMap::PreDraw` leaves out neither what the map's
+`draw_off_rects` hide for where the player stands nor what its `occlusion_planes` hide from the street. Lyrics are
 set in `fnf/fonts/lyrics.ttf` when there is one. While it is open, Start does not pause. It keeps its files in `fnf/` beside the data and datapacks folders, one JSON
 file for each song's scene in `fnf/scenes/` and for its chart in `fnf/charts/`, and runs its own script on any town or interior
 map for one visit in place of the map's own. The song list offers it while `game.debug_mode` is on. `fnfhost.film` plays an

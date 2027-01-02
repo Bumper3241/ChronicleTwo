@@ -95,6 +95,7 @@ struct Shape {
 bool                        open = false;
 bool                        typing = false;
 bool                        clear_air = false; // No fog.
+bool                        visiting = false;  // The map was opened by a stage script.
 std::vector<Shape>          shapes;
 float                       pointer_x = 256.0f;
 float                       pointer_y = 240.0f;
@@ -663,6 +664,32 @@ int UiMotions(lua_State *lua) {
             lua_rawseti(lua, -2, ++at);
         }
     }
+    return 1;
+}
+
+/**
+ *
+ * fnfui.mount: puts one bone of a character where another bone is, theirs or that of a second character, as the game does
+ * with the Ridepod's arms for the body it has. False when one of them is missing.
+ *
+ */
+int UiMount(lua_State *lua) {
+    CCharacter2      *character = CharacterOf(lua, 1);
+    const std::string name = luaL_checkstring(lua, 2);
+    const std::string like = luaL_checkstring(lua, 3);
+    CCharacter2      *second = lua_isnoneornil(lua, 4) ? character : CharacterOf(lua, 4);
+    const auto        find = [](CCharacter2 *in, const std::string &bone) {
+        mgCFrame *root = in != nullptr ? in->CObjectFrame::frame : nullptr;
+        return root != nullptr ? root->SearchFrame(bone.c_str()) : nullptr;
+    };
+    mgCFrame *bone = find(character, name);
+    mgCFrame *other = find(second, like);
+    if (bone != nullptr && other != nullptr) {
+        sceVu0FMATRIX place;
+        sceVu0CopyMatrix(place, other->trans_matrix);
+        bone->SetTransMatrix(place);
+    }
+    lua_pushboolean(lua, static_cast<int>(bone != nullptr && other != nullptr));
     return 1;
 }
 
@@ -1428,6 +1455,8 @@ bool Open() { return open; }
 
 bool ClearAir() { return clear_air; }
 
+bool Visiting() { return visiting; }
+
 bool Unlocked() { return ConfigGet().debug_mode || MasterDebugModeOn != 0; }
 
 void Draw() {
@@ -1474,6 +1503,7 @@ void Reset() {
 }
 
 std::optional<std::string> TakeStage(std::string_view map) {
+    visiting = stage_map == map && !stage_script.empty();
     if (stage_map != map) {
         return std::nullopt;
     }
@@ -1529,6 +1559,7 @@ void Register(lua_State *lua) {
         {"load",      UiLoad    },
         {"files",     UiFiles   },
         {"motions",   UiMotions },
+        {"mount",     UiMount   },
         {"bones",     UiBones   },
         {"song",      UiSong    },
         {"play",      UiPlay    },
