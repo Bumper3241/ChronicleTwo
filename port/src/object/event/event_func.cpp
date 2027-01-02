@@ -21625,7 +21625,7 @@ CEventScriptArg::CEventScriptArg() {
     memory = nullptr;
 }
 
-inline CRaster::CRaster() {
+CRaster::CRaster() {
     Initialize();
 }
 
